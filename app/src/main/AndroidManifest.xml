@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Solo per cercare i testi su LRCLIB su richiesta dell'utente -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Lavori lunghi in background: mediaProcessing (Android 15+),
+         dataSync (Android 14 e precedenti), wake lock parziale. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Condividi app (v2.1.5): salvataggio APK in Download su Android 8/9;
+         da Android 10 in poi si usa MediaStore senza permesso. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <!-- Rilevamento delle altre app della suite ("Le tue app" e ponti) -->
+    <queries>
+        <package android:name="com.example.guideddebloat" />
+        <package android:name="com.davide.allthewaytransfer" />
+        <package android:name="com.davide.vocelibera" />
+        <package android:name="com.davide.trascrivilibera" />
+        <package android:name="com.davide.audiolibera" />
+        <package android:name="com.davide.karaokelibera" />
+        <package android:name="com.google.android.youtube" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="VideoLibera"
+        android:largeHeap="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <!-- Lettore fuori app anteprima Editor: media session,
+             notifica/lock screen/cuffie, audio focus. -->
+        <service
+            android:name=".media.EditorPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Analisi/export/conversione/download fuori app: tipo
+             scelto a runtime (mediaProcessing API 35+, dataSync prima). -->
+        <service
+            android:name=".media.WorkService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden|keyboard">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+
+        <!-- Menu Condividi / Apri con: destinazioni esplicite. -->
+        <activity-alias android:name=".ConvertAlias" android:targetActivity=".MainActivity"
+            android:exported="true" android:label="Converti con VideoLibera"
+            android:icon="@mipmap/ic_launcher">
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/octet-stream"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/octet-stream"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/octet-stream"/></intent-filter>
+        </activity-alias>
+        <!-- Dividi per Storie/Stato: solo video, etichetta esplicita
+             nel menu Condividi / Apri con. -->
+        <activity-alias android:name=".StoriesAlias" android:targetActivity=".MainActivity"
+            android:exported="true" android:label="Dividi per Storie/Stato con VideoLibera"
+            android:icon="@mipmap/ic_launcher">
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="video/*"/></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".EditAlias" android:targetActivity=".MainActivity"
+            android:exported="true" android:label="Modifica con VideoLibera"
+            android:icon="@mipmap/ic_launcher">
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/octet-stream"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/octet-stream"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="image/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/octet-stream"/></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".KaraokeAlias" android:targetActivity=".MainActivity"
+            android:exported="true" android:label="Karaoke con VideoLibera"
+            android:icon="@mipmap/ic_launcher">
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/octet-stream"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/octet-stream"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="video/*"/><data android:mimeType="audio/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/octet-stream"/></intent-filter>
+        </activity-alias>
+        <!-- Condivisione link YouTube da altre app e apertura link:
+             etichetta chiara nel menu Condividi / apri-con -->
+        <activity-alias
+            android:name=".DownloadAlias"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:label="Scarica con VideoLibera"
+            android:icon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="www.youtube.com" />
+                <data android:host="youtube.com" />
+                <data android:host="m.youtube.com" />
+                <data android:host="music.youtube.com" />
+                <data android:host="youtu.be" />
+                <data android:host="www.youtube-nocookie.com" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

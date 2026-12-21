@@ -1,0 +1,32 @@
+.gradle/
+.kotlin/
+app/build/
+build/
+local.properties
+*.keystore
+*.properties
+
+# Build e cache
+.cxx/
+captures/
+outputs/
+benchmark-tmp/
+__pycache__/
+*.pyc
+
+# IDE e configurazione locale
+.idea/
+*.iml
+
+# Firma: mai pubblicare chiavi o credenziali
+*.jks
+*.p12
+keystore.properties
+signing.properties
+
+# Pacchetti e modelli binari gestiti separatamente
+*.apk
+*.aab
+*.onnx
+*.arw
+*.dng

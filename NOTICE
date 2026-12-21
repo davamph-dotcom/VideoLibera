@@ -1,0 +1,29 @@
+VideoLibera — componenti di terzi
+
+- jump3r 1.0.5 (de.sciss:jump3r), port Java di LAME, usato per
+  l'encoder MP3. Licenza LGPL-2.1. https://lame.sourceforge.io
+  Il sorgente di jump3r/LAME è disponibile dai rispettivi progetti;
+  VideoLibera lo usa come libreria non modificata.
+- Jetpack Compose / Material 3 / AndroidX: Apache-2.0.
+- Testi: LRCLIB (https://lrclib.net), scaricati su richiesta
+  dell'utente, mai incorporati nell'app. I diritti sui testi restano
+  dei rispettivi autori/editori.
+- Sfondi "Tech geometrico" e "Stile PS2 nerd": disegni originali,
+  nessun asset Sony.
+- Nessun codice di CapCut, Concat o OpenCut: editor originale.
+- NewPipeExtractor v0.27.1 (com.github.teamnewpipe:NewPipeExtractor),
+  libreria di estrazione di NewPipe, usata per l'analisi dei formati
+  e il download YouTube. Licenza GPL-3.0-or-later, compatibile con la
+  GPL-3.0 di VideoLibera. https://github.com/TeamNewPipe/NewPipeExtractor
+  Dipendenze: nanojson (fork TeamNewPipe, MIT), jsoup (MIT),
+  protobuf-javalite (BSD-3), Rhino (MPL-2.0), jsr305 (Apache-2.0).
+- OkHttp 4.12.0 / Okio (Apache-2.0): trasporto HTTP e download.
+- Analisi semantica AI locale (v2.1), modelli scaricabili su scelta
+  dell'utente, mai incorporati nell'APK, SHA-256 verificati:
+  YAMNet (Google, Apache-2.0, export ONNX bragigmbh; etichette
+  AudioSet CC BY 4.0), CLIP ViT-B/32 (OpenAI, MIT, export quantizzato
+  Xenova), Whisper base/small (OpenAI, MIT), Parakeet TDT 0.6B v3
+  (NVIDIA, CC BY 4.0), Silero VAD (MIT). Motori: sherpa-onnx k2-fsa
+  (Apache-2.0), ONNX Runtime Microsoft (MIT).
+- ZXing core 3.5.3 (com.google.zxing:core), generazione QR locale
+  per Condividi app. Licenza Apache-2.0. https://github.com/zxing/zxing

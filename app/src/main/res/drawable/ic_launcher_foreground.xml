@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- schermo video -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M24,30h60a6,6 0,0 1,6 6v36a6,6 0,0 1,-6 6h-60a6,6 0,0 1,-6 -6v-36a6,6 0,0 1,6 -6z"/>
+    <!-- play -->
+    <path android:fillColor="#E65100"
+        android:pathData="M47,42 L70,54 L47,66 Z"/>
+    <!-- antenne Android -->
+    <path android:strokeColor="#3DDC84" android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M38,26 L31,15 M70,26 L77,15"/>
+    <path android:fillColor="#3DDC84"
+        android:pathData="M30,14a3.4,3.4 0,1 0,0.1 0z M78,14a3.4,3.4 0,1 0,0.1 0z"/>
+    <!-- occhi -->
+    <path android:fillColor="#1B1440"
+        android:pathData="M38,36a2.6,2.6 0,1 0,0.1 0z M70,36a2.6,2.6 0,1 0,0.1 0z"/>
+</vector>
