@@ -206,6 +206,7 @@ fun AppearanceScreen(
                 }
             }
         }
+        ServerCasaCard(onMessage)
         SuiteAppsCard(onMessage)
         ShareAppCard(onMessage)
         InfoCard()
@@ -274,9 +275,10 @@ private fun InfoCard() {
     SuiteCard {
         Text("Info, limiti e licenze", style = MaterialTheme.typography.titleLarge)
         Text(
-            "• VideoLibera v2.1.6: convertitore audio/video, divisione per " +
+            "• VideoLibera v2.3.0: convertitore audio/video, divisione per " +
                 "Storie/Stato, editor e creatore di video " +
-                "karaoke, tutto sul telefono, senza account né pubblicità. " +
+                "karaoke, sul telefono o sul Server casa (notebook), " +
+                "senza account né pubblicità. " +
                 "Codice originale, nessun codice di CapCut/Concat/OpenCut.\n" +
                 "• Storie/Stato (scheda Storie o Condividi → \"Dividi per " +
                 "Storie/Stato con VideoLibera\"): parti numerate Instagram " +
@@ -304,6 +306,20 @@ private fun InfoCard() {
                 "movimenti rapidi, elaborazione lunga a 4K. " +
                 "Niente FFmpeg: formati rari (AVI, MKV in uscita, codec esotici) " +
                 "non sono inclusi in v1.\n" +
+                "• Server casa (ingranaggio → card Server casa, porta 8790): " +
+                "in Converti scegli per file Telefono o Server casa " +
+                "(MP4/MP4 HEVC/WebM, MP3/M4A/OGG con gli stessi " +
+                "parametri; FLAC/WAV e Fluidifica restano locali); " +
+                "nell'Editor il server esporta una clip video " +
+                "singola con taglio, la timeline multi-clip resta " +
+                "sul telefono. Invio solo dopo consenso esplicito " +
+                "con dimensione/destinazione, upload a blocchi con " +
+                "ripresa, motore NVENC/CPU dichiarato, risultato in " +
+                "Download/VideoLibera. Server giù = proposta di " +
+                "elaborazione locale, mai silenziosa. Fuori casa via " +
+                "Tailscale: se la connessione è in relay l'upload di " +
+                "video grandi può essere lento; a casa la LAN è più " +
+                "veloce. Token salvato solo cifrato sul telefono.\n" +
                 "• Karaoke: testi sincronizzati da LRCLIB (gratuito, senza chiave, " +
                 "scaricati su richiesta, fonte attribuita) o importati .lrc/.txt. " +
                 "Musixmatch NON è incluso: richiede chiave/licenza personale, " +

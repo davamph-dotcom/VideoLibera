@@ -141,6 +141,15 @@ import com.davide.videolibera.ui.theme.BackgroundStyle
 import com.davide.videolibera.ui.theme.ThemeMode
 import com.davide.videolibera.ui.theme.VideoLiberaTheme
 import com.davide.videolibera.ui.theme.isDarkTheme
+import com.davide.videolibera.server.ServerPrefs
+import com.davide.videolibera.server.VideoServerClient
+import com.davide.videolibera.server.classifyServerUrl
+import com.davide.videolibera.server.mapConvertParams
+import com.davide.videolibera.server.mimeForContainer
+import com.davide.videolibera.server.routeLabel
+import com.davide.videolibera.server.runOnServer
+import com.davide.videolibera.server.serverBlockReason
+import com.davide.videolibera.server.serverHostLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -200,6 +209,10 @@ class ConvertJob(val info: MediaInfo) {
     var tvPreset by mutableStateOf(false)
     var interpolate by mutableStateOf(false)
     var interpolateQuality by mutableStateOf(InterpolateQuality.QUALITY)
+    /** Elaborazione: "Telefono" (locale) o "Server casa" (notebook). */
+    var processing by mutableStateOf("Telefono")
+    /** Motore dichiarato dal server (NVENC/CPU) dopo un job remoto. */
+    var serverEngine by mutableStateOf<String?>(null)
 }
 
 /**
@@ -583,7 +596,9 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                                     }
                                 })
                             Tab.CONVERTI -> ConvertScreen(jobs,
-                                onMessage = ::message)
+                                onMessage = ::message,
+                                onOpenServerConfig = {
+                                    showAppearance = true })
                             Tab.STORIE -> StoriesScreen(
                                 UiSession.stories,
                                 onMessage = ::message)
@@ -653,7 +668,8 @@ private fun ChipRow(label: String, options: List<String>, selected: String,
 
 @Composable
 private fun ConvertScreen(jobs: MutableList<ConvertJob>,
-                          onMessage: (String) -> Unit) {
+                          onMessage: (String) -> Unit,
+                          onOpenServerConfig: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     // running/cancel di processo: la coda continua fuori app e la
@@ -679,6 +695,125 @@ private fun ConvertScreen(jobs: MutableList<ConvertJob>,
                         withContext(Dispatchers.Main) {
                             onMessage("File non leggibile: ${it.message}") }
                     }
+            }
+        }
+    }
+
+    // Server casa: consenso esplicito prima dell'upload e fallback
+    // locale proposto (mai silenzioso) se il server è giù.
+    var showServerConsent by remember { mutableStateOf(false) }
+    var serverDownMsg by remember { mutableStateOf<String?>(null) }
+    var checkingServer by remember { mutableStateOf(false) }
+
+    fun startQueue(localFallback: Boolean) {
+        requestNotif()
+        UiSession.convertRunning = true
+        UiSession.convertCancel = false
+        val pending = jobs.filter { it.result == null }
+        if (localFallback) AppState.addLog(
+            "Server casa non raggiungibile: conversione sul telefono " +
+                "scelta dall'utente (fallback dichiarato)")
+        BackgroundWork.run(ctx, BgKind.CONVERT,
+            "Conversione coda (${pending.size} file)") { handle ->
+            var done = 0; var errors = 0
+            var lastFile: File? = null
+            var lastMime: String? = null
+            var lastSaved: String? = null
+            try {
+                for ((index, job) in pending.withIndex()) {
+                    if (handle.cancelled || UiSession.convertCancel)
+                        throw InterruptedException("Annullato")
+                    val onServer = job.processing == "Server casa" &&
+                        !localFallback
+                    handle.progress(index.toFloat() / pending.size,
+                        (if (onServer) "Server casa: "
+                         else "Converto ") +
+                            "${index + 1}/${pending.size}: " + job.info.name)
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            convertJob(ctx, job,
+                                cancelled = { handle.cancelled ||
+                                    UiSession.convertCancel },
+                                forceLocal = localFallback,
+                                onProgress = { p, phase ->
+                                    handle.progress(
+                                        (index + p) / pending.size,
+                                        phase ?: ((if (onServer)
+                                            "Server casa: " else "Converto ") +
+                                            "${index + 1}/${pending.size}: " +
+                                            job.info.name))
+                                })
+                        }
+                    }.onSuccess {
+                        done++
+                        lastFile = job.outFile
+                        lastMime = mimeFor(job.format)
+                        lastSaved = job.result
+                    }.onFailure {
+                        if (handle.cancelled || UiSession.convertCancel)
+                            throw InterruptedException("Annullato")
+                        errors++
+                        job.error = (it.message ?: "Errore") +
+                            if (onServer) " Puoi riprovare, oppure " +
+                                "scegli Telefono per convertire in locale."
+                            else ""
+                        job.progress = -1f
+                        AppState.addLog("Conversione fallita " +
+                            "${job.info.name}: " + it.message)
+                    }
+                }
+            } finally {
+                UiSession.convertRunning = false
+            }
+            onMessage("Conversione completata")
+            BgResult(
+                "Convertiti $done/${pending.size}" +
+                    (if (errors > 0)
+                        ", $errors errori (dettagli in coda)" else "") +
+                    (lastSaved?.let { " · ultimo: $it" } ?: ""),
+                lastFile, lastMime)
+        }
+    }
+
+    fun requestStart() {
+        val pending = jobs.filter { it.result == null }
+        if (pending.isEmpty()) {
+            onMessage("Niente da convertire: coda già completata")
+            return
+        }
+        val serverJobs = pending.filter { it.processing == "Server casa" }
+        if (serverJobs.isEmpty()) { startQueue(localFallback = false); return }
+        val blocked = serverJobs.firstNotNullOfOrNull { job ->
+            serverBlockReason(job.format, job.interpolate)
+                ?.let { job.info.name to it }
+        }
+        if (blocked != null) {
+            onMessage("${blocked.first}: ${blocked.second}")
+            return
+        }
+        if (!ServerPrefs.configured(ctx)) {
+            onMessage("Server casa non configurato: imposta URL e " +
+                "token nella card Server casa")
+            onOpenServerConfig()
+            return
+        }
+        // Preflight breve: se è giù proponiamo il telefono prima di
+        // qualsiasi upload; se risponde chiediamo il consenso.
+        checkingServer = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    VideoServerClient(ServerPrefs.url(ctx),
+                        ServerPrefs.token(ctx)).testConnection(4_000)
+                }
+            }
+            checkingServer = false
+            result.onSuccess { (health, _) ->
+                AppState.addLog("Server casa pronto: " + health.summary())
+                showServerConsent = true
+            }.onFailure {
+                AppState.addLog("Server casa non pronto: " + it.message)
+                serverDownMsg = it.message ?: "Server non raggiungibile"
             }
         }
     }
@@ -724,6 +859,20 @@ private fun ConvertScreen(jobs: MutableList<ConvertJob>,
                 Spacer(Modifier.width(6.dp))
                 Text("Aggiungi file", maxLines = 1, softWrap = false)
             }
+            Text("Elaborazione per file (qui sotto, in ogni scheda): " +
+                "Telefono oppure Server casa (notebook, porta 8790, " +
+                "ffmpeg/NVENC). Sul server vanno MP4/MP4 HEVC/WebM e " +
+                "MP3/M4A/OGG con gli stessi parametri; FLAC/WAV e " +
+                "Fluidifica restano sul telefono. Invio solo dopo il " +
+                "tuo consenso, risultato in Download/VideoLibera.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = onOpenServerConfig) {
+                Text(if (ServerPrefs.configured(ctx))
+                    "Server casa: ${serverHostLabel(ServerPrefs.url(ctx))} · configura"
+                    else "Configura Server casa",
+                    maxLines = 1, softWrap = false)
+            }
         }
         if (jobs.isEmpty()) {
             SuiteCard {
@@ -739,79 +888,11 @@ private fun ConvertScreen(jobs: MutableList<ConvertJob>,
         }
         if (jobs.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !running, onClick = {
-                    if (jobs.none { it.result == null }) {
-                        onMessage("Niente da convertire: coda già " +
-                            "completata")
-                        return@Button
-                    }
-                    requestNotif()
-                    UiSession.convertRunning = true
-                    UiSession.convertCancel = false
-                    val pending = jobs.filter { it.result == null }
-                    BackgroundWork.run(ctx, BgKind.CONVERT,
-                        "Conversione coda (${pending.size} file)") { handle ->
-                        var done = 0; var errors = 0
-                        var lastFile: File? = null
-                        var lastMime: String? = null
-                        var lastSaved: String? = null
-                        try {
-                            for ((index, job) in pending.withIndex()) {
-                                if (handle.cancelled ||
-                                    UiSession.convertCancel)
-                                    throw InterruptedException("Annullato")
-                                handle.progress(
-                                    index.toFloat() / pending.size,
-                                    "Converto ${index + 1}/${pending.size}: " +
-                                        job.info.name)
-                                runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        convertJob(ctx, job,
-                                            cancelled = {
-                                                handle.cancelled ||
-                                                    UiSession.convertCancel },
-                                            onProgress = { p ->
-                                                handle.progress(
-                                                    (index + p) /
-                                                        pending.size,
-                                                    "Converto " +
-                                                        "${index + 1}/" +
-                                                        "${pending.size}: " +
-                                                        job.info.name)
-                                            })
-                                    }
-                                }.onSuccess {
-                                    done++
-                                    lastFile = job.outFile
-                                    lastMime = mimeFor(job.format)
-                                    lastSaved = job.result
-                                }.onFailure {
-                                    if (handle.cancelled ||
-                                        UiSession.convertCancel)
-                                        throw InterruptedException(
-                                            "Annullato")
-                                    errors++
-                                    job.error = it.message ?: "Errore"
-                                    job.progress = -1f
-                                    AppState.addLog(
-                                        "Conversione fallita " +
-                                            "${job.info.name}: " +
-                                            it.message)
-                                }
-                            }
-                        } finally {
-                            UiSession.convertRunning = false
-                        }
-                        onMessage("Conversione completata")
-                        BgResult(
-                            "Convertiti $done/${pending.size}" +
-                                (if (errors > 0)
-                                    ", $errors errori (dettagli in coda)"
-                                 else "") +
-                                (lastSaved?.let { " · ultimo: $it" } ?: ""),
-                            lastFile, lastMime)
-                    }
-                }) { Text("Converti coda", maxLines = 1, softWrap = false) }
+                Button(enabled = !running && !checkingServer,
+                    onClick = { requestStart() }) {
+                    Text(if (checkingServer) "Provo il server…"
+                        else "Converti coda",
+                        maxLines = 1, softWrap = false) }
                 if (running) OutlinedButton(onClick = {
                     UiSession.convertCancel = true
                     BackgroundWork.cancelKind(BgKind.CONVERT)
@@ -821,6 +902,70 @@ private fun ConvertScreen(jobs: MutableList<ConvertJob>,
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showServerConsent) {
+        val serverJobs = jobs.filter {
+            it.result == null && it.processing == "Server casa" }
+        val totalBytes = serverJobs.sumOf { it.info.sizeBytes }
+        val url = ServerPrefs.url(ctx)
+        AlertDialog(
+            onDismissRequest = { showServerConsent = false },
+            title = { Text("Inviare al Server casa?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Destinazione: ${serverHostLabel(url)} " +
+                        "(${routeLabel(classifyServerUrl(url))})")
+                    serverJobs.forEach { job ->
+                        Text("• ${job.info.name} — " +
+                            if (job.info.sizeBytes > 0)
+                                fmtSize(job.info.sizeBytes)
+                            else "dimensione non nota")
+                    }
+                    if (totalBytes > 0) Text(
+                        "Upload totale: ${fmtSize(totalBytes)}. " +
+                            "L'elaborazione avviene sul notebook " +
+                            "(motore NVENC/CPU dichiarato durante il " +
+                            "lavoro) e il risultato torna in " +
+                            "Download/VideoLibera. Puoi annullare " +
+                            "dalla notifica: il job sul server viene " +
+                            "annullato e cancellato.")
+                    ConnectionSafetyText(url)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showServerConsent = false
+                    startQueue(localFallback = false)
+                }) { Text("Invia al server") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showServerConsent = false }) {
+                    Text("Annulla") }
+            })
+    }
+    serverDownMsg?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { serverDownMsg = null },
+            title = { Text("Server casa non raggiungibile") },
+            text = { Text(msg + "\n\nVuoi convertire la coda sul " +
+                "telefono invece? Nessun file è stato inviato.") },
+            confirmButton = {
+                Button(onClick = {
+                    serverDownMsg = null
+                    startQueue(localFallback = true)
+                }) { Text("Converti sul telefono") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        serverDownMsg = null
+                        requestStart()
+                    }) { Text("Riprova server") }
+                    TextButton(onClick = { serverDownMsg = null }) {
+                        Text("Annulla") }
+                }
+            })
     }
 }
 
@@ -853,6 +998,37 @@ private fun JobCard(job: ConvertJob, engines: com.davide.videolibera.media.Engin
         if (decLine.isNotBlank()) Text("Decoder in ingresso per questo file: $decLine",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ChipRow("Elaborazione", listOf("Telefono", "Server casa"),
+            job.processing) {
+            job.processing = it; job.result = null; job.error = null
+            job.serverEngine = null
+        }
+        if (job.processing == "Server casa") {
+            val reason = serverBlockReason(job.format, job.interpolate)
+            if (reason != null) Text("⚠ $reason",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+            else Text("Sul notebook (ffmpeg, motore NVENC/CPU " +
+                "dichiarato durante il lavoro) con formato, " +
+                "risoluzione, fps, bitrate, taglio, rotazione e crop " +
+                "qui sotto. Consenso esplicito prima dell'invio; " +
+                "risultato in Download/VideoLibera.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (job.format in listOf("MP3", "M4A", "OGG") &&
+                (job.sampleRate != 0 || job.channels != 0)) Text(
+                "⚠ Frequenza/canali scelti non sono nel protocollo " +
+                    "server in questa passata: sul server restano " +
+                    "quelli sorgente. Per applicarli scegli Telefono.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+            if (!ServerPrefs.configured(ctx)) Text(
+                "Server casa non ancora configurato: ingranaggio in " +
+                    "alto → card Server casa (URL/token dal TXT sul " +
+                    "Desktop o QR).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+        }
         val formats = buildList {
             if (info.hasVideo) {
                 add("MP4")
@@ -1074,7 +1250,9 @@ private fun JobCard(job: ConvertJob, engines: com.davide.videolibera.media.Engin
                 style = MaterialTheme.typography.bodyMedium)
         }
         job.result?.let { res ->
-            Text("Fatto: $res", style = MaterialTheme.typography.bodyMedium)
+            Text("Fatto: $res" + (job.serverEngine?.let {
+                " · motore $it" } ?: ""),
+                style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 job.outFile?.let { f ->
                     OutlinedButton(onClick = { shareFile(ctx, f, mimeFor(job.format)) }) {
@@ -1126,14 +1304,58 @@ private fun estimateBytes(job: ConvertJob): Long {
 
 private suspend fun convertJob(ctx: Context, job: ConvertJob,
                                cancelled: () -> Boolean,
-                               onProgress: (Float) -> Unit = {}) {
+                               forceLocal: Boolean = false,
+                               onProgress: (Float, String?) -> Unit =
+                                   { _, _ -> }) {
     val info = job.info
     val trimStartMs = ((job.trimStartSec.replace(',', '.').toDoubleOrNull() ?: 0.0)
         * 1000).toLong()
     val trimEndMs = ((job.trimEndSec.replace(',', '.').toDoubleOrNull() ?: 0.0)
         * 1000).toLong()
-    fun prog(p: Float) { job.progress = p; onProgress(p) }
+    fun prog(p: Float, phase: String? = null) {
+        job.progress = p; onProgress(p, phase)
+    }
     prog(0f)
+    // Server casa: stessi parametri Converti mappati sul protocollo
+    // 8790; consenso già chiesto in UI, fallback locale già deciso lì.
+    if (job.processing == "Server casa" && !forceLocal) {
+        val reason = serverBlockReason(job.format, job.interpolate)
+        if (reason != null) throw IllegalStateException(reason)
+        val (w, h) = if (job.tvPreset)
+            targetSizeTv(info, job.resolution, job.rotation)
+            else targetSize(info, job.resolution, job.rotation)
+        val fpsRaw = if (job.fps == 0)
+            info.fps.roundToInt().coerceIn(1, 60).let { if (it == 0) 30 else it }
+            else job.fps
+        val fps = if (job.tvPreset) minOf(fpsRaw, 30) else fpsRaw
+        val presetName = when {
+            job.tvPreset -> "TV Box ${job.resolution}"
+            job.ytPreset -> "YouTube ${job.resolution}"
+            else -> null
+        }
+        val params = mapConvertParams(
+            format = job.format, targetW = w, targetH = h, fps = fps,
+            videoKbps = job.videoKbps, audioKbps = job.audioKbps,
+            trimStartMs = trimStartMs, trimEndMs = trimEndMs,
+            rotation = job.rotation, fillCrop = job.fillCrop,
+            srcDisplayW = info.displayW, srcDisplayH = info.displayH,
+            presetName = presetName, hasAudio = info.hasAudio)
+            ?: throw IllegalStateException(
+                "Formato ${job.format} non inviabile al server")
+        val run = runOnServer(ctx, info.uri, info.name, params,
+            cancelled) { p, phase -> prog(p, phase) }
+        val saved = saveToDownloads(ctx, run.file, run.resultName,
+            mimeForContainer(params.container))
+        AppState.addLog("Convertito sul Server casa ${info.name} -> " +
+            "$saved (${fmtSize(run.file.length())}, motore " +
+            "${run.engineLabel})")
+        job.outFile = run.file
+        job.serverEngine = run.engineLabel
+        job.result = saved
+        job.error = null
+        job.progress = -1f
+        return
+    }
     val baseName = info.name.substringBeforeLast('.')
     val outFile: File
     val outName: String

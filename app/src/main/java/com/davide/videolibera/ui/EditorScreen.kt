@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -106,8 +107,18 @@ import com.davide.videolibera.media.EditorPlaybackHub
 import com.davide.videolibera.media.copySharedToCache
 import com.davide.videolibera.media.displayName
 import com.davide.videolibera.media.fmtDur
+import com.davide.videolibera.media.fmtSize
+import com.davide.videolibera.server.ServerPrefs
+import com.davide.videolibera.server.VideoServerClient
+import com.davide.videolibera.server.classifyServerUrl
+import com.davide.videolibera.server.editorServerBlockReason
+import com.davide.videolibera.server.mapEditorParams
+import com.davide.videolibera.server.routeLabel
+import com.davide.videolibera.server.runOnServer
+import com.davide.videolibera.server.serverHostLabel
 import com.davide.videolibera.media.probe
 import com.davide.videolibera.media.saveToDownloads
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1516,6 +1527,173 @@ fun EditorScreen(incoming: IncomingShare? = null,
 
     @Composable
     fun ExportCard() {
+        // Elaborazione export: Telefono (timeline completa) o Server
+        // casa (solo clip video singola con taglio, dichiarato).
+        var processing by remember { mutableStateOf("Telefono") }
+        var showServerConsent by remember { mutableStateOf(false) }
+        var serverDownMsg by remember { mutableStateOf<String?>(null) }
+        var checkingServer by remember { mutableStateOf(false) }
+        var clipSizeBytes by remember { mutableStateOf(-1L) }
+        val scope = rememberCoroutineScope()
+        val singleClip = project.clips.singleOrNull()
+        val serverBlock = editorServerBlockReason(
+            clipCount = project.clips.size,
+            kind = singleClip?.kind?.name ?: "",
+            speed = singleClip?.speed ?: 1f,
+            volume = singleClip?.volume ?: 1f,
+            hasText = !singleClip?.text.isNullOrBlank(),
+            subtitles = project.subtitles)
+        LaunchedEffect(singleClip?.uri) {
+            clipSizeBytes = -1L
+            val uri = singleClip?.uri ?: return@LaunchedEffect
+            clipSizeBytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val u = Uri.parse(uri)
+                    if (u.scheme == "file") u.path?.let { File(it).length() }
+                        ?: -1L
+                    else ctx.contentResolver.query(u,
+                        arrayOf(android.provider.OpenableColumns.SIZE),
+                        null, null, null)?.use { c ->
+                        if (c.moveToFirst() && !c.isNull(0)) c.getLong(0)
+                        else -1L
+                    } ?: -1L
+                }.getOrDefault(-1L)
+            }
+        }
+        fun startExport(localFallback: Boolean) {
+            if (project.clips.isEmpty()) {
+                onMessage("Timeline vuota")
+                return
+            }
+            requestNotifPermissionIfNeeded()
+            val projectSnap = project
+            val (wSnap, hSnap) = editorExportSize(project.aspect,
+                state.quality)
+            val fpsSnap = state.fps
+            val onServer = processing == "Server casa" && !localFallback
+            if (localFallback) AppState.addLog(
+                "Server casa non raggiungibile: export Editor sul " +
+                    "telefono scelto dall'utente (fallback dichiarato)")
+            BackgroundWork.run(ctx, BgKind.EDITOR_EXPORT,
+                if (onServer) "Export editor sul Server casa"
+                else "Export editor ${wSnap}x$hSnap") { handle ->
+                state.cancelRequested = false
+                state.busyKind = "export"
+                state.busy = if (onServer)
+                    "Export sul Server casa in corso…"
+                    else "Export editor in corso…"
+                state.progress = 0f
+                state.result = null
+                try {
+                    val (file, savedLabel) = withContext(Dispatchers.IO) {
+                        if (onServer) {
+                            val clip = projectSnap.clips.single()
+                            val info = runCatching {
+                                probe(ctx, Uri.parse(clip.uri))
+                            }.getOrNull()
+                            val params = mapEditorParams(
+                                boxW = wSnap, boxH = hSnap,
+                                srcW = info?.displayW ?: 0,
+                                srcH = info?.displayH ?: 0,
+                                fps = fpsSnap,
+                                videoKbps = defaultEditorKbps(
+                                    wSnap, hSnap, fpsSnap),
+                                audioKbps = 192,
+                                trimStartMs = clip.trimStartMs,
+                                trimEndMs = clip.trimEndMs,
+                                sourceDurationMs = clip.sourceDurationMs)
+                            val run = runOnServer(ctx,
+                                Uri.parse(clip.uri), clip.name, params,
+                                cancelled = { state.cancelRequested ||
+                                    handle.cancelled }) { p, phase ->
+                                state.progress = p
+                                handle.progress(p, phase)
+                            }
+                            handle.progress(0.99f,
+                                "Salvataggio in Download…")
+                            val saved = saveToDownloads(ctx, run.file,
+                                run.resultName, "video/mp4")
+                            run.file to
+                                "$saved · Server casa, motore " +
+                                run.engineLabel
+                        } else {
+                            val rendered = exportEditor(ctx, projectSnap,
+                                EditorExportOptions(wSnap, hSnap, fpsSnap,
+                                    defaultEditorKbps(wSnap, hSnap,
+                                        fpsSnap)),
+                                { p ->
+                                    state.progress = p
+                                    handle.progress(p,
+                                        "Rendering timeline…")
+                                },
+                                { state.cancelRequested ||
+                                    handle.cancelled })
+                            handle.progress(0.99f,
+                                "Salvataggio in Download…")
+                            val saved = saveToDownloads(ctx, rendered,
+                                "VideoLibera-editor-" +
+                                    "${System.currentTimeMillis()}.mp4",
+                                "video/mp4")
+                            rendered to saved
+                        }
+                    }
+                    state.result = savedLabel
+                    onMessage("Video esportato: $savedLabel")
+                    BgResult("Salvato in $savedLabel", file, "video/mp4")
+                } catch (e: Exception) {
+                    if (state.cancelRequested || handle.cancelled) {
+                        onMessage("Export annullato")
+                        throw InterruptedException("Annullato")
+                    }
+                    onMessage("Export non riuscito: ${e.message}")
+                    AppState.addLog("Export editor fallito: " +
+                        "${e.javaClass.simpleName}: ${e.message}")
+                    throw e
+                } finally {
+                    state.busy = null; state.busyKind = null
+                    state.progress = -1f
+                }
+            }
+        }
+        fun requestExport() {
+            if (project.clips.isEmpty()) {
+                onMessage("Timeline vuota")
+                return
+            }
+            if (processing != "Server casa") {
+                startExport(localFallback = false); return
+            }
+            if (serverBlock != null) {
+                onMessage(serverBlock)
+                return
+            }
+            if (!ServerPrefs.configured(ctx)) {
+                onMessage("Server casa non configurato: ingranaggio " +
+                    "in alto → card Server casa (URL/token dal TXT " +
+                    "sul Desktop o QR)")
+                return
+            }
+            checkingServer = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        VideoServerClient(ServerPrefs.url(ctx),
+                            ServerPrefs.token(ctx)).testConnection(4_000)
+                    }
+                }
+                checkingServer = false
+                result.onSuccess { (health, _) ->
+                    AppState.addLog("Server casa pronto: " +
+                        health.summary())
+                    showServerConsent = true
+                }.onFailure {
+                    AppState.addLog("Server casa non pronto: " +
+                        it.message)
+                    serverDownMsg = it.message
+                        ?: "Server non raggiungibile"
+                }
+            }
+        }
         EditorCard {
             Text("Formato ed export", fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleMedium)
@@ -1550,6 +1728,36 @@ fun EditorScreen(incoming: IncomingShare? = null,
                 "progresso e Annulla.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Elaborazione", fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Telefono", "Server casa").forEach { choice ->
+                    FilterChip(selected = processing == choice,
+                        onClick = { processing = choice },
+                        colors = contrastChipColors(),
+                        border = contrastChipBorder(processing == choice),
+                        label = { Text(choice, maxLines = 1) })
+                }
+            }
+            if (processing == "Server casa") {
+                if (serverBlock != null) Text("⚠ $serverBlock",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+                else Text("Clip singola inviata al notebook con il " +
+                    "suo taglio, fps e bitrate qui sopra; rapporto " +
+                    "sorgente preservato dentro il box ${w}×${h} " +
+                    "(niente letterbox disegnato, niente upscale). " +
+                    "Motore NVENC/CPU dichiarato durante il lavoro, " +
+                    "risultato in Download/VideoLibera, consenso " +
+                    "esplicito prima dell'invio.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!ServerPrefs.configured(ctx)) Text(
+                    "Server casa non ancora configurato: ingranaggio " +
+                        "in alto → card Server casa.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error)
+            }
             if (state.busy != null && state.busyKind != "analysis") {
                 Text(state.busy!!)
                 if (state.progress >= 0)
@@ -1566,61 +1774,12 @@ fun EditorScreen(incoming: IncomingShare? = null,
                     Text("Annulla lavoro", maxLines = 1)
                 }
             }
-            Button(onClick = {
-                if (project.clips.isEmpty()) {
-                    onMessage("Timeline vuota")
-                    return@Button
-                }
-                requestNotifPermissionIfNeeded()
-                val projectSnap = project
-                val wSnap = w; val hSnap = h; val fpsSnap = state.fps
-                BackgroundWork.run(ctx, BgKind.EDITOR_EXPORT,
-                    "Export editor ${wSnap}x$hSnap") { handle ->
-                    state.cancelRequested = false
-                    state.busyKind = "export"
-                    state.busy = "Export editor in corso…"
-                    state.progress = 0f
-                    state.result = null
-                    try {
-                        val file = withContext(Dispatchers.IO) {
-                            exportEditor(ctx, projectSnap,
-                                EditorExportOptions(wSnap, hSnap, fpsSnap,
-                                    defaultEditorKbps(wSnap, hSnap,
-                                        fpsSnap)),
-                                { p ->
-                                    state.progress = p
-                                    handle.progress(p,
-                                        "Rendering timeline…")
-                                },
-                                { state.cancelRequested ||
-                                    handle.cancelled })
-                        }
-                        handle.progress(0.99f,
-                            "Salvataggio in Download…")
-                        val saved = withContext(Dispatchers.IO) {
-                            saveToDownloads(ctx, file,
-                                "VideoLibera-editor-${System.currentTimeMillis()}.mp4",
-                                "video/mp4")
-                        }
-                        state.result = saved
-                        onMessage("Video esportato: $saved")
-                        BgResult("Salvato in $saved", file, "video/mp4")
-                    } catch (e: Exception) {
-                        if (state.cancelRequested || handle.cancelled) {
-                            onMessage("Export annullato")
-                            throw InterruptedException("Annullato")
-                        }
-                        onMessage("Export non riuscito: ${e.message}")
-                        AppState.addLog("Export editor fallito: " +
-                            "${e.javaClass.simpleName}: ${e.message}")
-                        throw e
-                    } finally {
-                        state.busy = null; state.busyKind = null
-                        state.progress = -1f
-                    }
-                }
-            }, enabled = state.busy == null) {
-                Text("Esporta MP4", maxLines = 1)
+            Button(onClick = { requestExport() },
+                enabled = state.busy == null && !checkingServer) {
+                Text(if (checkingServer) "Provo il server…"
+                    else if (processing == "Server casa")
+                        "Esporta sul Server casa"
+                    else "Esporta MP4", maxLines = 1)
             }
             state.result?.let { Text("Salvato in $it") }
             if (project.clips.isNotEmpty()) TextButton(onClick = {
@@ -1628,6 +1787,66 @@ fun EditorScreen(incoming: IncomingShare? = null,
                 state.proposal = null
                 onMessage("Nuovo progetto: il precedente è annullabile")
             }) { Text("Nuovo progetto") }
+        }
+        if (showServerConsent) {
+            val clip = singleClip
+            val url = ServerPrefs.url(ctx)
+            AlertDialog(
+                onDismissRequest = { showServerConsent = false },
+                title = { Text("Inviare la clip al Server casa?") },
+                text = {
+                    Column(verticalArrangement =
+                        Arrangement.spacedBy(8.dp)) {
+                        Text("Destinazione: ${serverHostLabel(url)} " +
+                            "(${routeLabel(classifyServerUrl(url))})")
+                        Text("• ${clip?.name ?: "clip"} — " +
+                            if (clipSizeBytes > 0)
+                                fmtSize(clipSizeBytes)
+                            else "dimensione non nota")
+                        Text("Viene inviata la clip sorgente intera " +
+                            "con il suo taglio; l'elaborazione avviene " +
+                            "sul notebook (motore NVENC/CPU dichiarato " +
+                            "durante il lavoro) e il risultato torna " +
+                            "in Download/VideoLibera. Puoi annullare " +
+                            "dalla notifica.")
+                        ConnectionSafetyText(url)
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        showServerConsent = false
+                        startExport(localFallback = false)
+                    }) { Text("Invia al server") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showServerConsent = false }) {
+                        Text("Annulla") }
+                })
+        }
+        serverDownMsg?.let { msg ->
+            AlertDialog(
+                onDismissRequest = { serverDownMsg = null },
+                title = { Text("Server casa non raggiungibile") },
+                text = { Text(msg + "\n\nVuoi esportare sul " +
+                    "telefono invece? Nessun file è stato inviato.") },
+                confirmButton = {
+                    Button(onClick = {
+                        serverDownMsg = null
+                        startExport(localFallback = true)
+                    }) { Text("Esporta sul telefono") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = {
+                            serverDownMsg = null
+                            requestExport()
+                        }) { Text("Riprova server") }
+                        TextButton(onClick = {
+                            serverDownMsg = null }) {
+                            Text("Annulla") }
+                    }
+                })
         }
     }
 

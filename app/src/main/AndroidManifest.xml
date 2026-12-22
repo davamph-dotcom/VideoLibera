@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Solo per cercare i testi su LRCLIB su richiesta dell'utente -->
+    <!-- Testi LRCLIB su richiesta, download YouTube e Server casa
+         (notebook in LAN/Tailscale, porta 8790, solo dopo consenso) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -27,12 +28,16 @@
         <package android:name="com.google.android.youtube" />
     </queries>
 
+    <!-- usesCleartextTraffic: il Server casa in LAN/Tailscale è HTTP
+         (Tailscale cifra nel tunnel; in LAN è in chiaro solo a casa,
+         avviso in app; HTTP pubblico sconsigliato in UI). -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="VideoLibera"
         android:largeHeap="true"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <!-- Lettore fuori app anteprima Editor: media session,

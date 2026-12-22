@@ -22,8 +22,8 @@ android {
         targetSdk = 35
         // Solo arm64: motori AI nativi sherpa-onnx/ONNX Runtime.
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 20
-        versionName = "2.2.0"
+        versionCode = 21
+        versionName = "2.3.0"
     }
     signingConfigs {
         create("stable") {
@@ -87,4 +87,6 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     // QR locale Condividi app (v2.1.5): ZXing core (Apache-2.0). Vedi NOTICE.
     implementation("com.google.zxing:core:3.5.3")
+    // Test unitari logica pura client Server casa (mapping/URL/QR).
+    testImplementation("junit:junit:4.13.2")
 }

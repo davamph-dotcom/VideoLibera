@@ -208,9 +208,27 @@ validazione sul telefono non sono a posto.
   elaborazione lunga (stima prudente 10-30× la durata): provare
   prima una clip breve.
 
+## v2.3.0 — Server casa (VideoLibera Server, porta 8790)
+- Client per il server sul notebook (ffmpeg, NVENC se disponibile):
+  card Server casa nell'ingranaggio con URL/token (token cifrato
+  AES-GCM/KeyStore), test con identità servizio e motore dichiarato,
+  avviso Tailscale/LAN/HTTP pubblico, import QR o valori manuali dal
+  TXT sul Desktop.
+- Converti: scelta Telefono / Server casa per file, stessi parametri
+  (formato/codec, risoluzione, fps, bitrate, taglio, rotazione, crop).
+  FLAC/WAV, Fluidifica e frequenza/canali audio restano locali,
+  dichiarati. Editor: server per clip video singola con taglio;
+  timeline multi-clip resta locale dichiarata.
+- Consenso esplicito prima dell'upload (dimensione/destinazione),
+  upload a blocchi con ripresa, progresso/notifica background, motore
+  NVENC/CPU dichiarato, download risultato con ripresa in
+  Download/VideoLibera, annulla reale. Server giù: proposta di
+  elaborazione locale, mai silenziosa. Via Tailscale in relay
+  l'upload di video grandi può essere lento; a casa la LAN è meglio.
+
 ## Pubblicazione GitHub
 
-- Versione corrente: **2.2.0**
+- Versione corrente: **2.3.0**
 - Storico delle versioni: [CHANGELOG.md](CHANGELOG.md)
 - Licenza: [GPL-3.0](LICENSE). Chi riusa o modifica il codice deve mantenere il progetto open source secondo i termini della licenza.
 - La chiave di firma e le sue password non sono incluse: per compilare una release occorre configurare una propria firma in `keystore.properties` (file escluso da Git).
