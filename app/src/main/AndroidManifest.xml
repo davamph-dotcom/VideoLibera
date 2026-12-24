@@ -31,6 +31,10 @@
     <!-- usesCleartextTraffic: il Server casa in LAN/Tailscale è HTTP
          (Tailscale cifra nel tunnel; in LAN è in chiaro solo a casa,
          avviso in app; HTTP pubblico sconsigliato in UI). -->
+        <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+        <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

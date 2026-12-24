@@ -208,6 +208,7 @@ fun AppearanceScreen(
         }
         ServerCasaCard(onMessage)
         SuiteAppsCard(onMessage)
+        SuiteUpdateCard(onMessage)
         ShareAppCard(onMessage)
         InfoCard()
         LogCard(onMessage)

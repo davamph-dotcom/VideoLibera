@@ -1,0 +1,10 @@
+{
+  "package": "com.davide.videolibera",
+  "versionCode": 20,
+  "versionName": "2.2.0",
+  "apkUrl": "https://github.com/davamph-dotcom/VideoLibera/releases/latest/download/VideoLibera.apk",
+  "sha256": "def12e035bd3a3d80b720706ac536aae35f12a440b9f4034d2e176980379b0bd",
+  "sizeBytes": 51611768,
+  "changelog": "Ultima Release pubblicata: v2.2.0. La versione con Aggiornamenti OTA si installa una volta a mano; le successive arriveranno da qui dopo la pubblicazione dell'asset Release.",
+  "available": true
+}

@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.3.1] - 2026-12-24
+
+- Aggiornamenti OTA: sezione Aggiornamenti in Aspetto, controllo manuale via update.json, download con verifica SHA-256/package/firma e conferma Android (niente installazione silenziosa).
+
+
 ## [2.3.0] - 2026-12-22
 
 - Client VideoLibera Server (Server casa sul notebook, porta 8790,
