@@ -12,6 +12,12 @@ import org.junit.Test
  */
 class SuiteMotionTest {
 
+    @Test fun initialScreenProgressSettled() {
+        // Regressione apertura: progress=1 traslava la prima schermata
+        // a destra del 25-33% senza mai assestarsi.
+        assertEquals(0f, SuiteMotion.INITIAL_SCREEN_PROGRESS, 0f)
+    }
+
     @Test fun defaultIsFluido() {
         assertEquals(MotionStyle.FLUIDO, MotionStyle.DEFAULT)
         assertEquals(

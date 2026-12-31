@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.5.2] - 2026-12-31
+
+- Correzione karaoke IA/Server casa: un job appena avviato veniva
+  dichiarato fallito con errore "null" al primo controllo di stato,
+  perché il JSON `error: null` veniva letto come testo. Ora i campi
+  nullable del server (errore, risultato, motore) sono interpretati
+  correttamente e un job in esecuzione non risulta più fallito.
+  Stessa firma, aggiornamento diretto con dati preservati.
+
+
+## [2.5.1] - 2026-12-31
+
+- Correzione regressione SuiteMotion all'apertura: la prima
+  schermata poteva restare traslata a destra e tagliata fuori
+  schermo. Il progresso iniziale della transizione ora parte
+  assestato (0), con test di regressione dedicato. Pannello rapido
+  e Karaoke IA invariati; stessa firma, aggiornamento diretto con
+  dati preservati.
+
+
 ## [2.5.0] - 2026-12-31
 
 - Pannello rapido (pilota interfaccia suite): pressione lunga

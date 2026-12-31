@@ -230,6 +230,20 @@ class ServerParamsTest {
         assertEquals(-1f, normalizeServerProgress(-1.0))
     }
 
+    @Test fun nullableServerStringsNeverBecomeNullText() {
+        // Regressione karaoke IA 2026-12-31: org.json optString su
+        // JSON null restituisce "null" e il job running sembrava fallito.
+        assertNull(cleanNullableServerString("null", isJsonNull = true))
+        assertNull(cleanNullableServerString("null", isJsonNull = false))
+        assertNull(cleanNullableServerString("", isJsonNull = false))
+        assertNull(cleanNullableServerString(null, isJsonNull = false))
+        assertEquals("errore vero",
+            cleanNullableServerString(" errore vero ", isJsonNull = false))
+        val running = ServerJobStatus("running", 0.1f, "Separazione",
+            null, null, -1, cleanNullableServerString("null", true))
+        assertTrue(!running.failed)
+    }
+
     @Test fun engineLabels() {
         assertTrue(engineLabel("h264_nvenc", null).contains("NVENC"))
         assertTrue(engineLabel("libx264", null).contains("CPU"))

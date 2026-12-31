@@ -113,6 +113,22 @@ class VideoServerException(
     val unreachable: Boolean = false,
 ) : Exception(message)
 
+
+/**
+ * Stringa nullable da JSON server. ATTENZIONE: org.json su Android
+ * restituisce la stringa "null" per un valore JSON null con optString:
+ * senza questo controllo un job in esecuzione (error=null) veniva
+ * dichiarato fallito con errore "null" al primo polling.
+ */
+internal fun cleanNullableServerString(raw: String?, isJsonNull: Boolean): String? =
+    if (isJsonNull) null else raw?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+
+internal fun JSONObject.optNullableString(name: String): String? =
+    cleanNullableServerString(
+        if (has(name)) optString(name) else null,
+        !has(name) || isNull(name),
+    )
+
 data class ServerHealth(
     val version: String,
     val ffmpeg: Boolean?,
@@ -153,7 +169,9 @@ data class ServerJobStatus(
         (resultName != null && state.lowercase() !in
             listOf("running", "queued", "uploading", "processing", "pending"))
     val failed: Boolean get() = state.lowercase() in
-        listOf("error", "failed", "failure") || (error != null && !done)
+        listOf("error", "failed", "failure") ||
+        (error != null && !done && state.lowercase() !in
+            listOf("running", "queued", "uploading", "processing", "pending"))
     val cancelledState: Boolean get() =
         state.lowercase() in listOf("cancelled", "canceled")
 }
@@ -187,7 +205,7 @@ class VideoServerClient(baseUrlRaw: String, private val token: String) {
         val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
         val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
         if (code !in 200..299) {
-            val msg = json.optString("error").ifBlank { "HTTP $code" }
+            val msg = json.optNullableString("error") ?: "HTTP $code"
             throw VideoServerException(
                 when (code) {
                     401, 403 -> "Token mancante o errato per il Server casa: " +
@@ -292,7 +310,7 @@ class VideoServerClient(baseUrlRaw: String, private val token: String) {
             detail = parts.joinToString(" · "),
             karaokeIaAvailable = karaoke?.optBoolean("available", false) ?: false,
             karaokeIaMissing = missing,
-            karaokeIaEngine = karaoke?.optString("engine")
+            karaokeIaEngine = karaoke?.optNullableString("engine")
                 ?.takeIf { it.isNotBlank() },
         )
     }
@@ -366,10 +384,10 @@ class VideoServerClient(baseUrlRaw: String, private val token: String) {
             progress = normalizeServerProgress(
                 if (json.has("progress")) json.optDouble("progress", -1.0) else -1.0),
             phase = json.optString("phase", ""),
-            engine = json.optString("engine").takeIf { it.isNotBlank() },
-            resultName = json.optString("resultName").takeIf { it.isNotBlank() },
+            engine = json.optNullableString("engine"),
+            resultName = json.optNullableString("resultName"),
             resultSize = json.optLong("resultSize", -1L),
-            error = json.optString("error").takeIf { it.isNotBlank() },
+            error = json.optNullableString("error"),
             files = files,
         )
     }
@@ -418,8 +436,8 @@ class VideoServerClient(baseUrlRaw: String, private val token: String) {
                 if (code !in 200..299) {
                     val text = conn.errorStream?.bufferedReader()
                         ?.use { it.readText() } ?: ""
-                    val msg = runCatching { JSONObject(text).optString("error") }
-                        .getOrNull()?.takeIf { it.isNotBlank() } ?: "HTTP $code"
+                    val msg = runCatching { JSONObject(text).optNullableString("error") }
+                        .getOrNull() ?: "HTTP $code"
                     throw VideoServerException("Download risultato: $msg", code)
                 }
                 // 200 invece di 206 con Range chiesto = server ripartito
