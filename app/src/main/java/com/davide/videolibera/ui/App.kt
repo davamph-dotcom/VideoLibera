@@ -183,6 +183,9 @@ private class Prefs(ctx: Context) {
     var glass: Float
         get() = sp.getFloat("glass", 0.85f)
         set(v) = sp.edit().putFloat("glass", v).apply()
+    var quickPanelHintSeen: Boolean
+        get() = sp.getBoolean(QuickPanelLogic.HINT_KEY, false)
+        set(v) = sp.edit().putBoolean(QuickPanelLogic.HINT_KEY, v).apply()
 }
 
 enum class Tab(val label: String) {
@@ -272,6 +275,14 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
     var motionStyle by remember {
         mutableStateOf(SuiteMotionPrefs.style(ctx)) }
     var showAppearance by remember { mutableStateOf(false) }
+    var showQuickPanel by remember { mutableStateOf(false) }
+    var quickHintSeen by remember {
+        mutableStateOf(prefs.quickPanelHintSeen) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun dismissQuickHint() {
+        quickHintSeen = true
+        prefs.quickPanelHintSeen = true
+    }
     var tab by remember { mutableStateOf(Tab.SCARICA) }
     var confirmExit by remember { mutableStateOf(false) }
     val bgJobs by BackgroundWork.jobs.collectAsState()
@@ -443,6 +454,8 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
 
     BackHandler {
         when {
+            // Indietro chiude solo il pannello rapido, sezione intatta.
+            showQuickPanel -> showQuickPanel = false
             showAppearance -> showAppearance = false
             tab != Tab.SCARICA -> tab = Tab.SCARICA
             else -> confirmExit = true
@@ -467,9 +480,15 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                     animated, { animated = it; prefs.animated = it },
                     glass, { glass = it; prefs.glass = it },
                     motionEnabled = motionEnabled,
-                    onMotionEnabled = { motionEnabled = it },
+                    onMotionEnabled = {
+                        motionEnabled = it
+                        SuiteMotionPrefs.setEnabled(ctx, it)
+                    },
                     motionStyle = motionStyle,
-                    onMotionStyle = { motionStyle = it },
+                    onMotionStyle = {
+                        motionStyle = it
+                        SuiteMotionPrefs.setStyle(ctx, it)
+                    },
                     onBack = { showAppearance = false },
                     onMessage = ::message,
                 )
@@ -499,7 +518,48 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                         ContrastIconButton(Icons.Filled.Settings,
                             "Impostazioni aspetto",
                             onClick = { showAppearance = true },
-                            size = 44.dp, iconSize = 24.dp)
+                            size = 44.dp, iconSize = 24.dp,
+                            onLongClick = {
+                                haptics.performHapticFeedback(
+                                    androidx.compose.ui.hapticfeedback
+                                        .HapticFeedbackType.LongPress)
+                                dismissQuickHint()
+                                showQuickPanel = true
+                            },
+                            longClickLabel = "Apri pannello rapido")
+                    }
+                    // Suggerimento una tantum sotto l'ingranaggio:
+                    // chiudibile, ricordato, non ricompare.
+                    if (QuickPanelLogic.shouldShowHint(quickHintSeen)) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(end = 12.dp, top = 2.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme
+                                        .surfaceContainerHigh.copy(alpha = 0.95f))
+                                    .padding(start = 12.dp, end = 4.dp,
+                                        top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Tieni premuto: pannello rapido",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1, softWrap = false)
+                                IconButton(
+                                    onClick = { dismissQuickHint() },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(Icons.Filled.Close,
+                                        contentDescription =
+                                            "Chiudi suggerimento",
+                                        modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
                     }
                     CrashBanner(onMessage = ::message)
                     // Lavori background in corso: visibili da ogni
@@ -621,6 +681,30 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                     }
                 }
             }
+            // Pannello rapido sopra la sezione corrente: cambi
+            // immediati, lavori in corso e sezione intatti.
+            QuickPanelSheet(
+                visible = showQuickPanel && !showAppearance,
+                themeMode = themeMode,
+                onThemeMode = { themeMode = it; prefs.themeMode = it },
+                motionEnabled = motionEnabled,
+                onMotionEnabled = {
+                    motionEnabled = it
+                    SuiteMotionPrefs.setEnabled(ctx, it)
+                },
+                motionStyle = motionStyle,
+                onMotionStyle = {
+                    motionStyle = it
+                    SuiteMotionPrefs.setStyle(ctx, it)
+                },
+                background = background,
+                onBackground = { background = it; prefs.background = it },
+                onOpenAppearance = {
+                    showQuickPanel = false
+                    showAppearance = true
+                },
+                onDismiss = { showQuickPanel = false },
+            )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)
                 .padding(16.dp))
         }

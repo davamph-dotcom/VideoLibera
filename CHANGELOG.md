@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.5.0] - 2026-12-31
+
+- Pannello rapido (pilota interfaccia suite): pressione lunga
+  sull'ingranaggio apre un pannello dal basso con tema
+  Chiaro/Scuro/Sistema, animazioni Morbido/Fluido/Vivace con
+  interruttore e sfondi, cambi immediati restando sulla sezione
+  corrente e senza toccare i lavori in corso. Tocco normale =
+  Aspetto completo come prima, link nel pannello per aprirlo.
+  Chiusura con trascino in giù, tocco fuori o Indietro; entrata a
+  molla SuiteMotion secondo preset (immediata con animazioni
+  spente/ridotte). Suggerimento una tantum sotto l'ingranaggio,
+  chiudibile e ricordato; azione accessibilità "Apri pannello
+  rapido". Nessuna funzione esistente cambiata, stessa firma.
+
 ## [2.4.1] - 2026-12-31
 
 - Nuova icona launcher: artwork suite approvato (pellicola con play e

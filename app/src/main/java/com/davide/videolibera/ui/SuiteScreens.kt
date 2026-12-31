@@ -3,6 +3,16 @@ package com.davide.videolibera.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,7 +53,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -346,7 +361,7 @@ private fun InfoCard() {
     SuiteCard {
         Text("Info, limiti e licenze", style = MaterialTheme.typography.titleLarge)
         Text(
-            "• VideoLibera v2.4.1: convertitore audio/video, divisione per " +
+            "• VideoLibera v2.5.0: convertitore audio/video, divisione per " +
                 "Storie/Stato, editor e creatore di video " +
                 "karaoke, sul telefono o sul Server casa (notebook), " +
                 "senza account né pubblicità. " +
@@ -414,7 +429,9 @@ private fun InfoCard() {
                 "quando disponibili (karaoke IA, LRC avanzato); con " +
                 "LRC classico resta la stima progressiva nella riga, " +
                 "dichiarata. Animazioni interfaccia SuiteMotion in " +
-                "Aspetto (Morbido/Fluido/Vivace, Fluido predefinito).\n" +
+                "Aspetto (Morbido/Fluido/Vivace, Fluido predefinito); pressione " +
+                "lunga sull'ingranaggio = pannello rapido tema/animazioni/" +
+                "sfondo senza lasciare la sezione.\n" +
                 "• Lavori in background: analisi, import, conversioni, " +
                 "export e download continuano uscendo dall'app " +
                 "(foreground service con notifica di fase, % reale, " +
@@ -495,9 +512,12 @@ private fun LogCard(onMessage: (String) -> Unit) {
 }
 
 @Composable
-private fun BackgroundPreview(style: BackgroundStyle) {
+private fun BackgroundPreview(
+    style: BackgroundStyle,
+    modifier: Modifier = Modifier.size(width = 72.dp, height = 52.dp),
+) {
     Box(
-        Modifier.size(width = 72.dp, height = 52.dp)
+        modifier
             .clip(RoundedCornerShape(14.dp))
             .background(
                 when (style) {
@@ -641,6 +661,223 @@ private fun BackgroundPreview(style: BackgroundStyle) {
                         drawCircle(Color.White.copy(alpha = 0.85f), 1.5f,
                             Offset(size.width * ((i * 41) % 100) / 100f,
                                 size.height * ((i * 59) % 70) / 100f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Logica pura del pannello rapido (testabile JVM): ordine tema come
+ * in anteprima, chiave hint una tantum, soglia chiusura a trascino.
+ */
+object QuickPanelLogic {
+    const val HINT_KEY = "quick_panel_hint_seen"
+    const val DISMISS_DRAG_PX = 260f
+    val themeOrder: List<ThemeMode> = listOf(
+        ThemeMode.CHIARO, ThemeMode.SCURO, ThemeMode.SISTEMA)
+    fun shouldShowHint(seen: Boolean): Boolean = !seen
+    fun shouldDismissOnDrag(offsetPx: Float): Boolean =
+        offsetPx > DISMISS_DRAG_PX
+    fun shortBackgroundLabel(style: BackgroundStyle): String =
+        when (style) {
+            BackgroundStyle.MINIMALE -> "Minimale"
+            BackgroundStyle.CERCHI -> "Cerchi"
+            BackgroundStyle.TECH -> "Tech"
+            BackgroundStyle.PS2NERD -> "PS2"
+        }
+}
+
+/**
+ * Pannello rapido (pilota VideoLibera v2.5.0): pressione lunga
+ * sull'ingranaggio. Solo le scelte frequenti (tema, animazioni,
+ * sfondo) con effetto immediato restando sulla sezione corrente;
+ * palette/server/Le tue app/aggiornamenti restano in Aspetto
+ * completo, niente duplicazioni. Chiusura: trascino in giu'
+ * dall'impugnatura, tocco fuori, Indietro (gestito dal chiamante).
+ * Entrata a molla SuiteMotion secondo preset; animazioni spente o
+ * ridotte dal sistema = comparsa immediata.
+ */
+@Composable
+fun QuickPanelSheet(
+    visible: Boolean,
+    themeMode: ThemeMode, onThemeMode: (ThemeMode) -> Unit,
+    motionEnabled: Boolean, onMotionEnabled: (Boolean) -> Unit,
+    motionStyle: MotionStyle, onMotionStyle: (MotionStyle) -> Unit,
+    background: BackgroundStyle, onBackground: (BackgroundStyle) -> Unit,
+    onOpenAppearance: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val motionOn = LocalSuiteMotionEnabled.current
+    val tokens = rememberMotionTokens()
+    var dragY by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(visible) { if (!visible) dragY = 0f }
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (motionOn) fadeIn(tokens.softSpring) else EnterTransition.None,
+        exit = if (motionOn) fadeOut(tokens.softSpring) else ExitTransition.None,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // Velo: tocco fuori chiude, la sezione sotto non si tocca.
+            Box(
+                Modifier.fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource() },
+                        indication = null,
+                    ) { onDismiss() }
+            )
+            AnimatedVisibility(
+                visible = visible,
+                enter = if (motionOn) slideInVertically(
+                    animationSpec = tokens.slideSpring,
+                    initialOffsetY = { it },
+                ) else EnterTransition.None,
+                exit = if (motionOn) slideOutVertically(
+                    animationSpec = tokens.slideSpring,
+                    targetOffsetY = { it },
+                ) else ExitTransition.None,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                val bottomInset = WindowInsets.systemBars
+                    .asPaddingValues().calculateBottomPadding()
+                Column(
+                    Modifier.fillMaxWidth()
+                        .graphicsLayer {
+                            translationY = dragY.coerceAtLeast(0f)
+                        }
+                        .clip(RoundedCornerShape(
+                            topStart = 28.dp, topEnd = 28.dp))
+                        .background(MaterialTheme.colorScheme
+                            .surfaceContainerLow.copy(alpha = 0.97f))
+                        .border(1.dp, MaterialTheme.colorScheme
+                            .outlineVariant.copy(alpha = 0.6f),
+                            RoundedCornerShape(
+                                topStart = 28.dp, topEnd = 28.dp))
+                        .padding(start = 20.dp, end = 20.dp, top = 10.dp,
+                            bottom = bottomInset + 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Impugnatura + titolo: zona di trascino in giu'.
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (QuickPanelLogic
+                                                .shouldDismissOnDrag(dragY))
+                                            onDismiss()
+                                        dragY = 0f
+                                    },
+                                    onDragCancel = { dragY = 0f },
+                                ) { change, dragAmount ->
+                                    change.consume()
+                                    dragY = (dragY + dragAmount)
+                                        .coerceAtLeast(0f)
+                                }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.size(width = 44.dp, height = 5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(MaterialTheme.colorScheme
+                                    .onSurfaceVariant.copy(alpha = 0.45f))
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text("Pannello rapido",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.Start))
+                        Text(
+                            "Le scelte frequenti, senza entrare in Aspetto",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Start))
+                    }
+                    Text("Tema", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        QuickPanelLogic.themeOrder.forEach { mode ->
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { onThemeMode(mode) },
+                                label = { Text(mode.label, maxLines = 1,
+                                    softWrap = false) },
+                                colors = contrastChipColors(),
+                                border = contrastChipBorder(themeMode == mode),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Animazioni",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f))
+                        Switch(checked = motionEnabled,
+                            onCheckedChange = onMotionEnabled)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MotionStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = motionStyle == style,
+                                onClick = { onMotionStyle(style) },
+                                enabled = motionEnabled,
+                                label = { Text(style.label, maxLines = 1,
+                                    softWrap = false) },
+                                colors = contrastChipColors(),
+                                border = contrastChipBorder(
+                                    motionStyle == style),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Text("Sfondo", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BackgroundStyle.entries.forEach { style ->
+                            val selected = background == style
+                            Column(
+                                Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(
+                                        if (selected) 2.5.dp else 1.dp,
+                                        if (selected) MaterialTheme
+                                            .colorScheme.primary
+                                        else MaterialTheme.colorScheme
+                                            .outlineVariant,
+                                        RoundedCornerShape(16.dp))
+                                    .suiteClickable { onBackground(style) }
+                                    .padding(4.dp),
+                                horizontalAlignment =
+                                    Alignment.CenterHorizontally,
+                            ) {
+                                BackgroundPreview(style,
+                                    Modifier.fillMaxWidth().height(44.dp))
+                                Text(
+                                    (if (selected) "✓ " else "") +
+                                        QuickPanelLogic
+                                            .shortBackgroundLabel(style),
+                                    style = MaterialTheme.typography
+                                        .labelMedium,
+                                    fontWeight = if (selected)
+                                        FontWeight.Bold else null,
+                                    maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    TextButton(
+                        onClick = onOpenAppearance,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text("Apri Aspetto completo  ›",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1, softWrap = false)
                     }
                 }
             }

@@ -1,6 +1,8 @@
 package com.davide.videolibera.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -16,6 +18,9 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -91,6 +96,7 @@ fun HaloText(
  * nero, icona e contorno bianchi; in tema scuro cerchio bianco,
  * icona e contorno neri. Visibile sopra video e sfondi animati.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ContrastIconButton(
     icon: ImageVector,
@@ -100,10 +106,46 @@ fun ContrastIconButton(
     enabled: Boolean = true,
     size: Dp = 48.dp,
     iconSize: Dp = 26.dp,
+    onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null,
 ) {
     val control = MaterialTheme.colorScheme.onBackground
     val ink = haloFor(control)
     val alpha = if (enabled) 1f else 0.38f
+    if (onLongClick != null) {
+        // Variante pressione lunga (pannello rapido): stesso cerchio
+        // ad alto contrasto, tocco invariato, azione accessibilita'
+        // personalizzata oltre alla pressione lunga.
+        Box(
+            modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(control.copy(alpha = alpha), CircleShape)
+                .border(1.5.dp, ink.copy(alpha = alpha), CircleShape)
+                .semantics {
+                    customActions = listOf(
+                        CustomAccessibilityAction(
+                            longClickLabel ?: "Pressione lunga") {
+                            onLongClick(); true
+                        })
+                }
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onLongClickLabel = longClickLabel,
+                ),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = contentDescription,
+                tint = ink.copy(alpha = alpha),
+                modifier = Modifier.size(iconSize),
+            )
+        }
+        return
+    }
     IconButton(
         onClick = onClick,
         enabled = enabled,
