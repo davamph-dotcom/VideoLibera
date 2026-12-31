@@ -6,7 +6,6 @@ import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,9 +44,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,7 +97,41 @@ fun AppearanceScreen(
     animated: Boolean, onAnimated: (Boolean) -> Unit,
     glassIntensity: Float, onGlassIntensity: (Float) -> Unit,
     onBack: () -> Unit, onMessage: (String) -> Unit,
+    // SuiteMotion: parametri opzionali. Se App.kt non li passa (null),
+    // la schermata legge/scrive da sola le chiavi motion_enabled /
+    // motion_style nelle SharedPreferences "videolibera" esistenti
+    // (default ON + Fluido, nessuna preferenza esistente toccata).
+    // Quando App.kt solleverà lo stato alla radice, basta passarli:
+    // la persistenza resta comunque garantita qui sotto.
+    motionEnabled: Boolean? = null,
+    onMotionEnabled: ((Boolean) -> Unit)? = null,
+    motionStyle: MotionStyle? = null,
+    onMotionStyle: ((MotionStyle) -> Unit)? = null,
+    systemAnimations: Boolean? = null,
 ) {
+    val ctx = LocalContext.current
+    var motionOnState by remember { mutableStateOf(SuiteMotionPrefs.isEnabled(ctx)) }
+    var motionStyleState by remember { mutableStateOf(SuiteMotionPrefs.style(ctx)) }
+    val motionOn = motionEnabled ?: motionOnState
+    val motionPreset = motionStyle ?: motionStyleState
+    val systemAnim = systemAnimations ?: rememberSystemAnimationsEnabled()
+    fun setMotionOn(v: Boolean) {
+        motionOnState = v
+        SuiteMotionPrefs.setEnabled(ctx, v)
+        onMotionEnabled?.invoke(v)
+    }
+    fun setMotionPreset(v: MotionStyle) {
+        motionStyleState = v
+        SuiteMotionPrefs.setStyle(ctx, v)
+        onMotionStyle?.invoke(v)
+    }
+    // La schermata stessa usa subito la taratura scelta (pressione a
+    // molla sulle righe sfondo), anche prima che App.kt fornisca i
+    // CompositionLocal alla radice.
+    CompositionLocalProvider(
+        LocalSuiteMotionEnabled provides (motionOn && systemAnim),
+        LocalSuiteMotionStyle provides motionPreset,
+    ) {
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(
@@ -129,7 +165,7 @@ fun AppearanceScreen(
                             else MaterialTheme.colorScheme.outlineVariant,
                             RoundedCornerShape(20.dp),
                         )
-                        .clickable { onBackground(style) }
+                        .suiteClickable { onBackground(style) }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -156,6 +192,39 @@ fun AppearanceScreen(
                 }
                 Switch(checked = animated, onCheckedChange = onAnimated)
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Animazioni interfaccia", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Movimento a molla SuiteMotion: pressione, cambio " +
+                            "sezione, schede che si espandono. In pausa " +
+                            "durante elaborazioni ed export." +
+                            if (!systemAnim) {
+                                " Le animazioni di sistema sono " +
+                                    "disattivate: restano ridotte anche qui."
+                            } else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = motionOn, onCheckedChange = ::setMotionOn)
+            }
+            Text("Stile animazioni", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MotionStyle.entries.forEach { style ->
+                    FilterChip(
+                        selected = motionPreset == style,
+                        onClick = { setMotionPreset(style) },
+                        label = { Text(style.label, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Text(
+                motionPreset.desc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (background != BackgroundStyle.MINIMALE) {
                 Text("Intensità vetro: ${(glassIntensity * 100).toInt()}%", style = MaterialTheme.typography.bodyLarge)
                 Slider(
@@ -213,6 +282,7 @@ fun AppearanceScreen(
         InfoCard()
         LogCard(onMessage)
         Spacer(Modifier.height(8.dp))
+    }
     }
 }
 
@@ -276,7 +346,7 @@ private fun InfoCard() {
     SuiteCard {
         Text("Info, limiti e licenze", style = MaterialTheme.typography.titleLarge)
         Text(
-            "• VideoLibera v2.3.0: convertitore audio/video, divisione per " +
+            "• VideoLibera v2.4.1: convertitore audio/video, divisione per " +
                 "Storie/Stato, editor e creatore di video " +
                 "karaoke, sul telefono o sul Server casa (notebook), " +
                 "senza account né pubblicità. " +
@@ -322,12 +392,29 @@ private fun InfoCard() {
                 "video grandi può essere lento; a casa la LAN è più " +
                 "veloce. Token salvato solo cifrato sul telefono.\n" +
                 "• Karaoke: testi sincronizzati da LRCLIB (gratuito, senza chiave, " +
-                "scaricati su richiesta, fonte attribuita) o importati .lrc/.txt. " +
-                "Musixmatch NON è incluso: richiede chiave/licenza personale, " +
-                "sarà un'opzione futura. I testi appartengono ai rispettivi " +
-                "autori/editori: se pubblichi il video, verifica i diritti.\n" +
-                "• Sincronizzazione per riga con evidenziazione progressiva " +
-                "stimata dentro la riga; parola-per-parola vero è la fase v1.1.\n" +
+                "scaricati su richiesta, fonte attribuita) o importati .lrc/.txt " +
+                "(anche LRC avanzato con tempi parola). Musixmatch NON è " +
+                "incluso: richiede chiave/licenza personale. I testi " +
+                "appartengono ai rispettivi autori/editori: se pubblichi " +
+                "il video, verifica i diritti.\n" +
+                "• Karaoke IA da canzone completa (Karaoke → Crea da " +
+                "canzone completa): il Server casa separa voce/base " +
+                "(MDX) e trascrive il canto parola per parola " +
+                "(faster-whisper medium, modelli scaricati separatamente " +
+                "sul notebook solo su consenso, mai nell'APK). Invio " +
+                "solo dopo consenso esplicito, motore GPU/CPU " +
+                "dichiarato, nessun fallback silenzioso. La " +
+                "trascrizione può sbagliare parole (cori, voci " +
+                "sovrapposte, rap): correggi nell'editor frasi o " +
+                "fornisci il testo, che viene mappato sui tempi IA " +
+                "(dichiarato: non è allineamento acustico forzato). " +
+                "Timer a 4 pallini prima delle frasi configurabile " +
+                "(sinistra/destra/entrambi/nessuno).\n" +
+                "• Evidenziazione parola per parola con tempi reali " +
+                "quando disponibili (karaoke IA, LRC avanzato); con " +
+                "LRC classico resta la stima progressiva nella riga, " +
+                "dichiarata. Animazioni interfaccia SuiteMotion in " +
+                "Aspetto (Morbido/Fluido/Vivace, Fluido predefinito).\n" +
                 "• Lavori in background: analisi, import, conversioni, " +
                 "export e download continuano uscendo dall'app " +
                 "(foreground service con notifica di fase, % reale, " +

@@ -9,29 +9,21 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.unit.dp
 import com.davide.videolibera.ui.theme.BackgroundStyle
 import kotlin.math.PI
 import kotlin.math.abs
@@ -62,64 +54,82 @@ fun AppBackground(style: BackgroundStyle, dark: Boolean, animate: Boolean) {
 @Composable
 private fun backgroundTints(dark: Boolean): List<Color> {
     val cs = MaterialTheme.colorScheme
-    val base = if (dark) listOf(cs.primaryContainer, cs.secondaryContainer, cs.tertiaryContainer)
-        else listOf(cs.primary, cs.secondary, cs.tertiary)
-    val character = listOf(Color(0xFF2E6BFF), Color(0xFF8B5CF6), Color(0xFF00BFA6))
-    return base.mapIndexed { i, c -> lerp(c.copy(alpha = 1f), character[i], 0.45f) }
+    // Calcolate una volta per tema/palette: niente allocazioni a ogni
+    // recomposition (anti-laggata primo frame, lezione AppStyler v1.0.2).
+    return remember(dark, cs) {
+        val base = if (dark) listOf(cs.primaryContainer, cs.secondaryContainer, cs.tertiaryContainer)
+            else listOf(cs.primary, cs.secondary, cs.tertiary)
+        val character = listOf(Color(0xFF2E6BFF), Color(0xFF8B5CF6), Color(0xFF00BFA6))
+        base.mapIndexed { i, c -> lerp(c.copy(alpha = 1f), character[i], 0.45f) }
+    }
 }
 
 @Composable
 private fun MinimaleBackground(dark: Boolean) {
     val base = MaterialTheme.colorScheme.background
     val tint = MaterialTheme.colorScheme.primaryContainer
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(
-                listOf(
-                    if (dark) base else tint.copy(alpha = 0.35f),
-                    base,
-                    base,
-                )
+    val brush = remember(dark, base, tint) {
+        Brush.verticalGradient(
+            listOf(
+                if (dark) base else tint.copy(alpha = 0.35f),
+                base,
+                base,
             )
         )
-    )
+    }
+    Box(Modifier.fillMaxSize().background(brush))
 }
 
 @Composable
 private fun CerchiBackground(dark: Boolean, animate: Boolean) {
     val tints = backgroundTints(dark)
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.linearGradient(
-                if (dark) listOf(Color(0xFF0D1526), Color(0xFF221335), Color(0xFF0B2A26))
-                else listOf(Color(0xFFDCE9FF), Color(0xFFF3E8FF), Color(0xFFDFF7EE))
-            )
+    val baseBrush = remember(dark) {
+        Brush.linearGradient(
+            if (dark) listOf(Color(0xFF0D1526), Color(0xFF221335), Color(0xFF0B2A26))
+            else listOf(Color(0xFFDCE9FF), Color(0xFFF3E8FF), Color(0xFFDFF7EE))
         )
-    ) {
-        val drift: Float
-        val drift2: Float
-        if (animate) {
-            val transition = rememberInfiniteTransition(label = "sfondo")
-            val d by transition.animateFloat(
-                0f, 1f, infiniteRepeatable(tween(9000), RepeatMode.Reverse), label = "drift")
-            val d2 by transition.animateFloat(
-                1f, 0f, infiniteRepeatable(tween(12000), RepeatMode.Reverse), label = "drift2")
-            drift = d; drift2 = d2
-        } else {
-            drift = 0.35f; drift2 = 0.6f
+    }
+    // Lezione AppStyler v1.0.2 (come CasaLibera v2.0.2): valori animati
+    // letti solo in fase di disegno, pennelli gradiente in cache, niente
+    // Box con blur ridimensionati a ogni frame (causa della laggata
+    // iniziale). Aspetto invariato: stessi tre cerchi sfumati e derive.
+    val transition = rememberInfiniteTransition(label = "sfondo")
+    val driftState = transition.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(9000), RepeatMode.Reverse), label = "drift")
+    val drift2State = transition.animateFloat(
+        1f, 0f, infiniteRepeatable(tween(12000), RepeatMode.Reverse), label = "drift2")
+    val brushCache = remember(dark, tints) { mutableMapOf<String, Brush>() }
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(baseBrush)
+        val drift = if (animate) driftState.value else 0.35f
+        val drift2 = if (animate) drift2State.value else 0.6f
+        val w = size.width
+        val h = size.height
+        // centro base (frazione), raggio (frazione larghezza), deriva x/y, alpha
+        val circles = listOf(
+            floatArrayOf(0.02f, 0.16f, 0.62f, 0.10f, 0.10f, 0.42f),
+            floatArrayOf(1.02f, 0.02f, 0.68f, -0.10f, 0.10f, 0.38f),
+            floatArrayOf(0.05f, 0.98f, 0.64f, 0.10f, -0.08f, 0.38f),
+        )
+        circles.forEachIndexed { i, c ->
+            val baseCx = w * c[0]
+            val baseCy = h * c[1]
+            val r = w * c[2]
+            val brush = brushCache.getOrPut("cerchi-$i-${w.toInt()}x${h.toInt()}") {
+                Brush.radialGradient(
+                    colors = listOf(
+                        tints[i].copy(alpha = c[5]),
+                        tints[i].copy(alpha = 0f),
+                    ),
+                    center = Offset(baseCx, baseCy), radius = r,
+                )
+            }
+            val dx = (drift - 0.5f) * w * c[3]
+            val dy = (drift2 - 0.5f) * h * c[4]
+            withTransform({ translate(dx, dy) }) {
+                drawCircle(brush = brush, radius = r, center = Offset(baseCx, baseCy))
+            }
         }
-        Box(Modifier.size((320 + drift * 50).dp)
-            .offset(x = (-100 + drift * 70).dp, y = (20 + drift2 * 90).dp)
-            .clip(CircleShape)
-            .background(tints[0].copy(alpha = 0.42f)).blur(70.dp))
-        Box(Modifier.size((360 + drift2 * 60).dp).align(Alignment.CenterEnd)
-            .offset(x = (140 - drift * 80).dp, y = (-110 + drift * 100).dp)
-            .clip(CircleShape)
-            .background(tints[1].copy(alpha = 0.38f)).blur(80.dp))
-        Box(Modifier.size((340 + drift * 45).dp).align(Alignment.BottomStart)
-            .offset(x = (-120 + drift2 * 80).dp, y = (140 - drift * 90).dp)
-            .clip(CircleShape)
-            .background(tints[2].copy(alpha = 0.38f)).blur(80.dp))
     }
 }
 
@@ -154,10 +164,13 @@ private val techTowers = listOf(
 @Composable
 private fun TechBackground(dark: Boolean, animate: Boolean) {
     val tints = backgroundTints(dark)
-    var phase by remember { mutableFloatStateOf(0.18f) }
+    // Fase come State esplicito, letto solo dentro il Canvas (fase di
+    // disegno): a ~30 fps si ridisegna lo sfondo, mai recomposition
+    // dell'intera schermata (anti-laggata primo frame/tocco).
+    val phaseState = remember { mutableFloatStateOf(0.18f) }
     LaunchedEffect(animate) {
         if (!animate) {
-            phase = 0.18f
+            phaseState.floatValue = 0.18f
             return@LaunchedEffect
         }
         var startMs = -1L
@@ -167,7 +180,8 @@ private fun TechBackground(dark: Boolean, animate: Boolean) {
                 if (startMs < 0L) startMs = frameMs
                 if (frameMs - lastMs >= 33L) {
                     lastMs = frameMs
-                    phase = ((frameMs - startMs) % 48_000L) / 48_000f
+                    phaseState.floatValue =
+                        ((frameMs - startMs) % 48_000L) / 48_000f
                 }
             }
         }
@@ -175,6 +189,7 @@ private fun TechBackground(dark: Boolean, animate: Boolean) {
 
     val path = remember { Path() }
     Canvas(Modifier.fillMaxSize()) {
+        val phase = phaseState.floatValue
         val w = size.width
         val h = size.height
         val angle = phase * 2f * PI.toFloat()
@@ -445,10 +460,13 @@ private val ps2Towers: List<RingTower> = ps2Rings.flatMapIndexed { ring, (_, cou
 @Composable
 private fun Ps2NerdBackground(dark: Boolean, animate: Boolean) {
     val tints = backgroundTints(dark)
-    var phase by remember { mutableFloatStateOf(0.12f) }
+    // Fase come State esplicito, letto solo dentro il Canvas (fase di
+    // disegno): a ~30 fps si ridisegna lo sfondo, mai recomposition
+    // dell'intera schermata (anti-laggata primo frame/tocco).
+    val phaseState = remember { mutableFloatStateOf(0.12f) }
     LaunchedEffect(animate) {
         if (!animate) {
-            phase = 0.12f
+            phaseState.floatValue = 0.12f
             return@LaunchedEffect
         }
         var startMs = -1L
@@ -458,7 +476,8 @@ private fun Ps2NerdBackground(dark: Boolean, animate: Boolean) {
                 if (startMs < 0L) startMs = frameMs
                 if (frameMs - lastMs >= 33L) {
                     lastMs = frameMs
-                    phase = ((frameMs - startMs) % 60_000L) / 60_000f
+                    phaseState.floatValue =
+                        ((frameMs - startMs) % 60_000L) / 60_000f
                 }
             }
         }
@@ -466,6 +485,7 @@ private fun Ps2NerdBackground(dark: Boolean, animate: Boolean) {
 
     val path = remember { Path() }
     Canvas(Modifier.fillMaxSize()) {
+        val phase = phaseState.floatValue
         val w = size.width
         val h = size.height
         val angle = phase * 2f * PI.toFloat()

@@ -22,8 +22,8 @@ android {
         targetSdk = 35
         // Solo arm64: motori AI nativi sherpa-onnx/ONNX Runtime.
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 22
-        versionName = "2.3.1"
+        versionCode = 24
+        versionName = "2.4.1"
     }
     signingConfigs {
         create("stable") {
@@ -89,4 +89,6 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     // Test unitari logica pura client Server casa (mapping/URL/QR).
     testImplementation("junit:junit:4.13.2")
+    // org.json reale nei test JVM (parser progetto karaoke IA).
+    testImplementation("org.json:json:20240303")
 }

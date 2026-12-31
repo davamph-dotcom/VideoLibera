@@ -1,5 +1,39 @@
 # Changelog
 
+## [2.4.1] - 2026-12-31
+
+- Nuova icona launcher: artwork suite approvato (pellicola con play e
+  frecce luminose rosa/ciano su navy glossy) come icona adattiva a
+  tutto campo, simbolo dentro la safe-zone con maschere
+  tonda/squircle/quadrata. Solo icona: nessuna funzione, dato o
+  permesso cambiato; stessa firma, aggiornamento diretto.
+
+
+## [2.4.0] - 2026-12-31
+
+- Karaoke IA da canzone completa: nuova scheda in Karaoke per caricare
+  la canzone originale (cantante+base) e creare il video sincronizzato
+  senza database testi. Il Server casa (consenso esplicito prima di
+  ogni invio, progresso per fasi, annulla, motore dichiarato, nessun
+  fallback silenzioso) separa voce/base e trascrive il canto parola
+  per parola; lingua Automatico/Italiano/Inglese, testo facoltativo
+  incollato/importato mappato sui tempi IA (dichiarato non
+  allineamento acustico), audio finale Base/Originale/Base+voce guida.
+- Editor di correzione frasi: confidenza con frasi dubbie evidenziate,
+  ascolto da −2 s, modifica testo, nudge ±0,1/±0,3 s, offset globale,
+  progetto salvato sul telefono, condivisione LRC avanzato + JSON
+  (anche verso KaraokeLibera). Import LRC avanzato con tempi parola.
+- Timer a 4 pallini fluidi prima di ogni frase dopo una pausa
+  sufficiente: Sinistra (default)/Destra/Entrambi/Nessuno, durata
+  Auto/2/3/4 s, in anteprima ed export con la stessa funzione di
+  disegno; evidenziazione reale parola per parola quando i tempi
+  esistono.
+- SuiteMotion: motore animazioni approvato in AppStyler, preset
+  Morbido/Fluido (default)/Vivace e toggle in Aspetto, correzioni
+  anti-laggata al primo frame. Nessuna funzione o dato cambiato.
+- Richiede aggiornamento del VideoLiberaServer sul notebook
+  (pacchetto server con modulo karaoke IA e dipendenze separate).
+
 ## [2.3.1] - 2026-12-24
 
 - Aggiornamenti OTA: sezione Aggiornamenti in Aspetto, controllo manuale via update.json, download con verifica SHA-256/package/firma e conferma Android (niente installazione silenziosa).

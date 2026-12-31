@@ -1189,6 +1189,8 @@ data class KaraokeStyle(
     val accent: Int = Color.rgb(255, 193, 7),
     val bgImage: Bitmap? = null, val showWaveform: Boolean = true,
     val title: String = "", val artist: String = "",
+    /** Timer pallini prima di ogni frase (posizione/durata). */
+    val timer: KaraokeTimerSettings = KaraokeTimerSettings(),
 )
 
 /** Disegna un frame karaoke. Usata da anteprima (Bitmap) ed export (Surface). */
@@ -1228,30 +1230,43 @@ fun drawKaraokeFrame(canvas: Canvas, w: Int, h: Int, timeMs: Long,
         titlePaint.textSize = h * 0.032f; titlePaint.isFakeBoldText = false
         canvas.drawText(style.artist, cx, h * 0.155f, titlePaint)
     }
-    // Riga corrente e successiva.
+    // Riga corrente e successiva, con timer pallini prima di ogni
+    // frase dopo una pausa sufficiente (non solo la prima).
     val idx = currentLineIndex(lines, t)
     val cur = lines.getOrNull(idx)
     val next = lines.getOrNull(idx + 1)
-    val firstStart = lines.firstOrNull()?.startMs ?: 0
-    if (cur == null && t < firstStart && firstStart - t <= 5000 && lines.isNotEmpty()) {
-        // Countdown all'ingresso voce.
-        val remain = ((firstStart - t) / 1000).toInt() + 1
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = style.accent; textAlign = Paint.Align.CENTER
-            textSize = h * 0.16f; isFakeBoldText = true
-            setShadowLayer(10f, 0f, 3f, Color.BLACK)
+    val curActive = cur != null && t <= cur.effectiveEndMs + 600
+    // La frase "in arrivo" è la prossima, o la prima se non è iniziata.
+    val upcoming = if (curActive) next else (next ?: lines.firstOrNull())
+    val prevEnd = if (curActive) cur!!.effectiveEndMs
+        else (cur?.effectiveEndMs ?: 0L)
+    val timerProgress = upcoming?.let {
+        karaokeTimerProgress(t, it.startMs, prevEnd, style.timer)
+    }
+    if (lines.isNotEmpty()) {
+        if (curActive) {
+            drawLyricLineWords(canvas, cur!!, cx, h * 0.52f, w, h, t,
+                style, dim = false)
+        } else if (upcoming != null && upcoming.startMs - t > 3000) {
+            // Pausa strumentale lunga: simbolo musicale, niente timer
+            // finché l'attacco non si avvicina.
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(140, 255, 255, 255)
+                textAlign = Paint.Align.CENTER; textSize = h * 0.07f
+                setShadowLayer(8f, 0f, 2f, Color.BLACK)
+            }
+            canvas.drawText("♪ ♪ ♪", cx, h * 0.52f, p)
         }
-        canvas.drawText(remain.toString(), cx, h * 0.55f, p)
-        if (next == null && lines.isNotEmpty()) drawLyricLine(canvas, lines[0].text,
-            cx, h * 0.72f, w, h, 0f, style, dim = true)
-    } else if (cur != null) {
-        val lineEnd = next?.startMs ?: (cur.startMs + 4000)
-        val prog = if (lineEnd > cur.startMs)
-            ((t - cur.startMs).toFloat() / (lineEnd - cur.startMs)).coerceIn(0f, 1f)
-            else 1f
-        drawLyricLine(canvas, cur.text, cx, h * 0.52f, w, h, prog, style, dim = false)
-        if (next != null) drawLyricLine(canvas, next.text, cx, h * 0.66f, w, h,
-            0f, style, dim = true)
+        if (upcoming != null && upcoming !== cur) {
+            val nextY = h * 0.66f
+            val textW = drawLyricLineWords(canvas, upcoming, cx, nextY,
+                w, h, t, style, dim = true,
+                maxWidthFrac = if (timerProgress != null) 0.74f else 0.92f)
+            if (timerProgress != null) {
+                drawKaraokeTimer(canvas, cx, nextY, textW, w, h,
+                    timerProgress, upcoming.startMs - t, style)
+            }
+        }
     } else if (lines.isEmpty()) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(200, 255, 255, 255)
@@ -1274,35 +1289,139 @@ fun drawKaraokeFrame(canvas: Canvas, w: Int, h: Int, timeMs: Long,
     }
 }
 
-private fun drawLyricLine(canvas: Canvas, text: String, cx: Float, y: Float,
-                          w: Int, h: Int, progress: Float,
-                          style: KaraokeStyle, dim: Boolean) {
-    if (text.isBlank()) return
-    val maxW = w * 0.92f
+/**
+ * Disegna una frase centrata e restituisce la larghezza del testo.
+ * Con parole temporizzate l'evidenziazione segue i tempi reali parola
+ * per parola (riempimento fluido dentro la parola); senza, resta la
+ * stima progressiva sulla riga (LRC classico).
+ */
+private fun drawLyricLineWords(canvas: Canvas, line: LyricLine, cx: Float,
+                               y: Float, w: Int, h: Int, tMs: Long,
+                               style: KaraokeStyle, dim: Boolean,
+                               maxWidthFrac: Float = 0.92f): Float {
+    val text = line.text
+    if (text.isBlank()) return 0f
+    val maxW = w * maxWidthFrac
     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER; isFakeBoldText = !dim
+        textAlign = Paint.Align.LEFT; isFakeBoldText = !dim
         textSize = h * if (dim) 0.042f else 0.058f
         setShadowLayer(8f, 0f, 2f, Color.BLACK)
     }
     while (p.measureText(text) > maxW && p.textSize > 12f) p.textSize *= 0.92f
+    val totalW = p.measureText(text)
+    val startX = cx - totalW / 2
     if (dim) {
         p.color = Color.argb(170, 255, 255, 255)
-        canvas.drawText(text, cx, y, p)
-        return
+        canvas.drawText(text, startX, y, p)
+        return totalW
     }
-    // Evidenziazione progressiva stimata: porzione già cantata in accento.
-    val totalW = p.measureText(text)
-    val splitX = cx - totalW / 2 + totalW * progress
-    canvas.save()
-    canvas.clipRect(0f, y - h * 0.09f, splitX, y + h * 0.04f)
-    p.color = style.accent
-    canvas.drawText(text, cx, y, p)
-    canvas.restore()
-    canvas.save()
-    canvas.clipRect(splitX, y - h * 0.09f, w.toFloat(), y + h * 0.04f)
-    p.color = Color.WHITE
-    canvas.drawText(text, cx, y, p)
-    canvas.restore()
+    if (line.words.isEmpty()) {
+        // LRC per riga: evidenziazione stimata sull'intervallo frase.
+        val end = line.effectiveEndMs
+        val prog = if (end > line.startMs)
+            ((tMs - line.startMs).toFloat() / (end - line.startMs))
+                .coerceIn(0f, 1f) else 1f
+        val splitX = startX + totalW * prog
+        canvas.save()
+        canvas.clipRect(0f, y - h * 0.09f, splitX, y + h * 0.04f)
+        p.color = style.accent
+        canvas.drawText(text, startX, y, p)
+        canvas.restore()
+        canvas.save()
+        canvas.clipRect(splitX, y - h * 0.09f, w.toFloat(), y + h * 0.04f)
+        p.color = Color.WHITE
+        canvas.drawText(text, startX, y, p)
+        canvas.restore()
+        return totalW
+    }
+    // Parola per parola con tempi reali.
+    val spaceW = p.measureText(" ")
+    var x = startX
+    for (word in line.words) {
+        val ww = p.measureText(word.text)
+        val fill = wordFillFraction(word, tMs)
+        when {
+            fill >= 1f -> {
+                p.color = style.accent
+                canvas.drawText(word.text, x, y, p)
+            }
+            fill <= 0f -> {
+                p.color = Color.WHITE
+                canvas.drawText(word.text, x, y, p)
+            }
+            else -> {
+                p.color = Color.WHITE
+                canvas.drawText(word.text, x, y, p)
+                canvas.save()
+                canvas.clipRect(x, y - h * 0.09f, x + ww * fill,
+                    y + h * 0.04f)
+                p.color = style.accent
+                canvas.drawText(word.text, x, y, p)
+                canvas.restore()
+            }
+        }
+        x += ww + spaceW
+    }
+    return totalW
+}
+
+/**
+ * Timer a 4 pallini con riempimento continuo e morbido (easing tipo
+ * SuiteMotion Fluido) a sinistra, destra o entrambi i lati della
+ * frase in arrivo; impulso finale all'attacco.
+ */
+private fun drawKaraokeTimer(canvas: Canvas, cx: Float, y: Float,
+                             textW: Float, w: Int, h: Int,
+                             progress: Float, remainMs: Long,
+                             style: KaraokeStyle) {
+    val rOut = max(6f, h * 0.016f)
+    val spacing = rOut * 2.7f
+    val groupW = spacing * 3
+    val cy = y - rOut * 0.7f
+    val sides = when (style.timer.position) {
+        TimerPosition.SINISTRA -> listOf(true)
+        TimerPosition.DESTRA -> listOf(false)
+        TimerPosition.ENTRAMBI -> listOf(true, false)
+        TimerPosition.NESSUNO -> emptyList()
+    }
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    for (left in sides) {
+        val firstX = if (left)
+            max(rOut + 8f, cx - textW / 2 - groupW - spacing)
+        else
+            min(w - rOut - 8f - groupW, cx + textW / 2 + spacing)
+        for (i in 0 until 4) {
+            // A sinistra si riempie verso il testo, a destra speculare.
+            val order = if (left) i else 3 - i
+            val fill = timerDotFill(progress, order)
+            val x = firstX + i * spacing
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = max(2f, h * 0.003f)
+            p.color = Color.argb(140, 255, 255, 255)
+            canvas.drawCircle(x, cy, rOut, p)
+            if (fill > 0f) {
+                val r = 2f + (rOut - 3f) * karaokeEase(fill)
+                val alpha = (90 + 165 * fill).toInt().coerceIn(0, 255)
+                p.style = Paint.Style.FILL
+                p.color = Color.argb(alpha,
+                    Color.red(style.accent), Color.green(style.accent),
+                    Color.blue(style.accent))
+                canvas.drawCircle(x, cy, r, p)
+            }
+        }
+        if (remainMs <= 0) {
+            // Impulso morbido all'attacco della frase.
+            val pp = (1f + remainMs / 250f).coerceIn(0f, 1f)
+            val r = rOut * 1.3f + h * 0.03f * karaokeEase(pp)
+            val px = if (left) firstX + groupW else firstX
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = max(2f, h * 0.004f)
+            p.color = Color.argb((200 * (1 - pp)).toInt().coerceIn(0, 255),
+                Color.red(style.accent), Color.green(style.accent),
+                Color.blue(style.accent))
+            canvas.drawCircle(px, cy, r, p)
+        }
+    }
 }
 
 fun currentLineIndex(lines: List<LyricLine>, tMs: Long): Int {

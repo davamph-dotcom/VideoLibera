@@ -128,7 +128,14 @@ data class ServerCapabilities(
     val ffmpeg: Boolean?,
     val nvenc: Boolean?,
     val detail: String,
+    /** Karaoke IA da canzone completa disponibile sul server. */
+    val karaokeIaAvailable: Boolean = false,
+    /** Cosa manca sul server per il karaoke IA (messaggi chiari). */
+    val karaokeIaMissing: List<String> = emptyList(),
+    val karaokeIaEngine: String? = null,
 )
+
+data class ServerJobFile(val name: String, val size: Long)
 
 data class ServerJobStatus(
     val state: String,
@@ -138,6 +145,8 @@ data class ServerJobStatus(
     val resultName: String?,
     val resultSize: Long,
     val error: String?,
+    /** File risultato multipli (job karaoke-ia), vuota per conversioni. */
+    val files: List<ServerJobFile> = emptyList(),
 ) {
     val done: Boolean get() = state.lowercase() in
         listOf("done", "completed", "complete", "success", "finished") ||
@@ -148,6 +157,9 @@ data class ServerJobStatus(
     val cancelledState: Boolean get() =
         state.lowercase() in listOf("cancelled", "canceled")
 }
+
+/** File risultato del job karaoke-ia (allowlist client e server). */
+val KARAOKE_IA_FILES = listOf("base.wav", "voce.wav", "progetto.json", "testo.lrc")
 
 class VideoServerClient(baseUrlRaw: String, private val token: String) {
 
@@ -265,11 +277,23 @@ class VideoServerClient(baseUrlRaw: String, private val token: String) {
                 json.optLong("maxUploadBytes") else json.optLong("maxUploadMb") * 1024 * 1024
             if (bytes > 0) parts += "upload max ${fmtSize(bytes)}"
         }
+        val karaoke = json.optJSONObject("karaokeIa")
+        val missing = ArrayList<String>()
+        karaoke?.optJSONArray("missing")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i)
+                if (s.isNotBlank()) missing += s
+            }
+        }
         return ServerCapabilities(
             version = json.optString("version", "?"),
             ffmpeg = if (json.has("ffmpeg")) json.optBoolean("ffmpeg") else null,
             nvenc = if (json.has("nvenc")) json.optBoolean("nvenc") else null,
             detail = parts.joinToString(" · "),
+            karaokeIaAvailable = karaoke?.optBoolean("available", false) ?: false,
+            karaokeIaMissing = missing,
+            karaokeIaEngine = karaoke?.optString("engine")
+                ?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -291,6 +315,12 @@ class VideoServerClient(baseUrlRaw: String, private val token: String) {
                 params: ServerConvertParams): Pair<String, Long> {
         val paramsJson = JSONObject()
         for ((k, v) in params.toMap()) paramsJson.put(k, v ?: JSONObject.NULL)
+        return initJobRaw(filename, size, sha256, paramsJson)
+    }
+
+    /** Init job con params liberi (es. kind karaoke-ia). */
+    fun initJobRaw(filename: String, size: Long, sha256: String,
+                   paramsJson: JSONObject): Pair<String, Long> {
         val json = postJson("/jobs/init", JSONObject()
             .put("filename", filename)
             .put("size", size)
@@ -322,6 +352,15 @@ class VideoServerClient(baseUrlRaw: String, private val token: String) {
     fun jobStatus(jobId: String): ServerJobStatus {
         val json = readJson(open("/jobs/$jobId", "GET",
             connectTimeoutMs = 10_000, readTimeoutMs = 30_000))
+        val files = ArrayList<ServerJobFile>()
+        json.optJSONArray("files")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name")
+                if (name.isNotBlank())
+                    files += ServerJobFile(name, o.optLong("size", -1L))
+            }
+        }
         return ServerJobStatus(
             state = json.optString("state", ""),
             progress = normalizeServerProgress(
@@ -331,6 +370,7 @@ class VideoServerClient(baseUrlRaw: String, private val token: String) {
             resultName = json.optString("resultName").takeIf { it.isNotBlank() },
             resultSize = json.optLong("resultSize", -1L),
             error = json.optString("error").takeIf { it.isNotBlank() },
+            files = files,
         )
     }
 
@@ -349,14 +389,29 @@ class VideoServerClient(baseUrlRaw: String, private val token: String) {
      */
     fun downloadResult(jobId: String, dest: File, expectedSize: Long,
                        cancelled: () -> Boolean,
-                       onProgress: (Float) -> Unit) {
+                       onProgress: (Float) -> Unit) =
+        downloadPath("/jobs/$jobId/result", dest, expectedSize,
+            cancelled, onProgress)
+
+    /** Download di un file risultato nominato (job karaoke-ia). */
+    fun downloadJobFile(jobId: String, name: String, dest: File,
+                        expectedSize: Long, cancelled: () -> Boolean,
+                        onProgress: (Float) -> Unit) {
+        require(name in KARAOKE_IA_FILES) { "File risultato non previsto: $name" }
+        downloadPath("/jobs/$jobId/files/$name", dest, expectedSize,
+            cancelled, onProgress)
+    }
+
+    private fun downloadPath(path: String, dest: File, expectedSize: Long,
+                             cancelled: () -> Boolean,
+                             onProgress: (Float) -> Unit) {
         var failures = 0
         while (true) {
             if (cancelled()) throw InterruptedException("Annullato")
             val have = if (dest.exists()) dest.length() else 0L
             if (expectedSize > 0 && have >= expectedSize) break
             try {
-                val conn = open("/jobs/$jobId/result", "GET",
+                val conn = open(path, "GET",
                     readTimeoutMs = 180_000)
                 if (have > 0) conn.setRequestProperty("Range", "bytes=$have-")
                 val code = conn.responseCode
@@ -624,6 +679,233 @@ suspend fun runOnServer(
         throw e
     } finally {
         // Pulizia: job sul server (dopo download riuscito) e copia cache.
+        jobId?.let { id ->
+            withContext(NonCancellable) { client.deleteJob(id) }
+        }
+        tempSource?.let { runCatching { it.delete() } }
+    }
+}
+
+data class KaraokeAiRunResult(
+    /** File scaricati in cache per nome (base.wav, voce.wav, …). */
+    val files: Map<String, File>,
+    val engineLabel: String,
+)
+
+/**
+ * Job karaoke-ia end-to-end sul Server casa: consenso già chiesto
+ * dalla UI. Upload a chunk con ripresa, fasi dichiarate dal server
+ * (separazione, trascrizione, sincronizzazione), download di
+ * base/voce/progetto.json/testo.lrc. Nessun fallback silenzioso:
+ * server irraggiungibile o karaoke IA non installato = errore chiaro.
+ */
+suspend fun runKaraokeAiOnServer(
+    ctx: Context,
+    sourceUri: Uri,
+    filename: String,
+    language: String,
+    lyricsText: String,
+    title: String,
+    artist: String,
+    allowModelDownload: Boolean,
+    cancelled: () -> Boolean,
+    onProgress: (Float, String) -> Unit,
+): KaraokeAiRunResult = withContext(Dispatchers.IO) {
+    val url = ServerPrefs.url(ctx)
+    val token = ServerPrefs.token(ctx)
+    if (url.isBlank() || token.isBlank()) throw VideoServerException(
+        "Server casa non configurato: ingranaggio → Server casa " +
+            "(URL e token dal TXT sul Desktop, porta $VIDEO_SERVER_PORT).")
+    val client = VideoServerClient(url, token)
+    val safety = classifyServerUrl(url)
+    val params = JSONObject()
+        .put("kind", "karaoke-ia")
+        .put("language", language)
+        .put("lyricsText", lyricsText)
+        .put("allowModelDownload", allowModelDownload)
+        .put("title", title)
+        .put("artist", artist)
+    AppState.addLog("Karaoke IA: job \"$filename\" verso ${client.hostLabel} " +
+        "(${routeLabel(safety)}), lingua=$language, " +
+        "testo fornito=${lyricsText.isNotBlank()}, " +
+        "download modelli consentito=$allowModelDownload")
+
+    var tempSource: File? = null
+    var jobId: String? = null
+    try {
+        onProgress(0.01f, "Preparo la canzone da inviare…")
+        val direct = if (sourceUri.scheme == "file")
+            sourceUri.path?.let { File(it) }?.takeIf { it.exists() } else null
+        val source: File = direct ?: run {
+            val ext = filename.substringAfterLast('.', "")
+                .takeIf { it.length in 1..8 }?.let { ".$it" } ?: ""
+            val tmp = File(ctx.cacheDir, "karaokeia_src_${System.nanoTime()}$ext")
+            tempSource = tmp
+            val input = ctx.contentResolver.openInputStream(sourceUri)
+                ?: throw VideoServerException(
+                    "Canzone non leggibile per l'invio al server: $filename")
+            input.use { ins ->
+                tmp.outputStream().use { out ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        if (cancelled()) throw InterruptedException("Annullato")
+                        val read = ins.read(buffer)
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                    }
+                }
+            }
+            tmp
+        }
+        val size = source.length()
+        if (size <= 0) throw VideoServerException(
+            "File canzone vuoto o non leggibile: $filename")
+        val sha = source.inputStream().use { sha256Hex(it) }
+        if (cancelled()) throw InterruptedException("Annullato")
+
+        onProgress(0.03f, "Contatto il Server casa (${client.hostLabel})…")
+        val (health, caps) = client.testConnection()
+        AppState.addLog("Karaoke IA: ${health.summary()} · " +
+            "karaokeIa disponibile=${caps.karaokeIaAvailable} " +
+            "motore=${caps.karaokeIaEngine ?: "?"}")
+        // Se mancano solo i modelli e Davide ha consentito il download
+        // sul server, il job può partire: li scarica il server.
+        val onlyModelsMissing = caps.karaokeIaMissing.isNotEmpty() &&
+            caps.karaokeIaMissing.all {
+                it.contains("modello", ignoreCase = true) ||
+                    it.contains("model", ignoreCase = true)
+            }
+        if (!caps.karaokeIaAvailable &&
+            !(allowModelDownload && onlyModelsMissing)) {
+            val missing = caps.karaokeIaMissing.joinToString("; ")
+                .ifBlank { "modulo karaoke IA non presente (server da aggiornare)" }
+            throw VideoServerException(
+                "Sul Server casa il karaoke IA non è pronto: $missing. " +
+                    "Aggiorna il server con il pacchetto fornito e " +
+                    "installa le dipendenze IA, poi riprova. " +
+                    "Nessun ripiego silenzioso: la canzone non è stata inviata.")
+        }
+
+        var received: Long
+        val init = client.initJobRaw(filename, size, sha, params)
+        jobId = init.first; received = init.second
+        val chunkSize = 4 * 1024 * 1024
+        val buffer = ByteArray(chunkSize)
+        var failures = 0
+        RandomAccessFile(source, "r").use { raf ->
+            while (received < size) {
+                if (cancelled()) throw InterruptedException("Annullato")
+                val len = minOf(chunkSize.toLong(), size - received).toInt()
+                raf.seek(received)
+                raf.readFully(buffer, 0, len)
+                try {
+                    val ack = client.uploadChunk(jobId!!, received, buffer, len)
+                    received = if (ack in (received + 1)..size) ack
+                        else received + len
+                    failures = 0
+                } catch (e: VideoServerException) {
+                    throw e
+                } catch (e: IOException) {
+                    failures++
+                    if (failures > 6) throw VideoServerException(
+                        "Upload al Server casa fallito dopo più riprese " +
+                            "(${fmtSize(received)} su ${fmtSize(size)}): " +
+                            "${e.message}. Riprova: la ripresa riparte " +
+                            "dai byte già ricevuti.", unreachable = true)
+                    delay(1_500L * failures)
+                    val again = runCatching {
+                        client.initJobRaw(filename, size, sha, params)
+                    }.getOrNull()
+                    if (again != null) {
+                        jobId = again.first
+                        received = again.second
+                    }
+                    continue
+                }
+                onProgress(0.03f + 0.27f * (received.toFloat() / size),
+                    "Invio canzone al Server casa: ${fmtSize(received)} " +
+                        "su ${fmtSize(size)}")
+            }
+        }
+        if (cancelled()) throw InterruptedException("Annullato")
+
+        client.startJob(jobId!!)
+        AppState.addLog("Karaoke IA: job $jobId avviato")
+        var status: ServerJobStatus
+        var pollFailures = 0
+        while (true) {
+            if (cancelled()) throw InterruptedException("Annullato")
+            status = try {
+                client.jobStatus(jobId!!).also { pollFailures = 0 }
+            } catch (e: VideoServerException) {
+                throw e
+            } catch (e: IOException) {
+                pollFailures++
+                if (pollFailures > 10) throw VideoServerException(
+                    "Server casa non risponde più durante il karaoke IA " +
+                        "(${e.message}): il job potrebbe continuare sul " +
+                        "notebook, ma da qui non posso seguirlo.",
+                    unreachable = true)
+                onProgress(-1f, "Server casa non risponde, riprovo…")
+                delay(2_000)
+                continue
+            }
+            if (status.failed) throw VideoServerException(
+                "Karaoke IA sul Server casa fallito" +
+                    (status.error?.let { ": $it" } ?: " (stato ${status.state})"))
+            if (status.cancelledState)
+                throw InterruptedException("Annullato sul server")
+            if (status.done) break
+            val sp = if (status.progress >= 0f) status.progress else 0f
+            onProgress(0.30f + 0.55f * sp,
+                "Server casa" +
+                    (status.engine?.let { " · $it" } ?: "") +
+                    (status.phase.takeIf { it.isNotBlank() }
+                        ?.let { " · $it" } ?: " · elaborazione in corso") +
+                    if (status.progress >= 0f)
+                        " · ${(status.progress * 100).toInt()}%" else "")
+            delay(1_500)
+        }
+        val engine = status.engine ?: caps.karaokeIaEngine ?: "Karaoke IA"
+        val declared = status.files.associateBy { it.name }
+        val missingFiles = KARAOKE_IA_FILES.filter { it !in declared }
+        if (missingFiles.isNotEmpty()) throw VideoServerException(
+            "Server casa: job finito ma mancano i file " +
+                missingFiles.joinToString(", ") +
+                ". Controlla il log del server sul notebook.")
+        AppState.addLog("Karaoke IA: job completato, motore $engine")
+
+        val outDir = File(ctx.cacheDir, "karaoke_ia_${System.nanoTime()}")
+            .apply { mkdirs() }
+        val downloaded = LinkedHashMap<String, File>()
+        KARAOKE_IA_FILES.forEachIndexed { i, name ->
+            val dest = File(outDir, name)
+            client.downloadJobFile(jobId!!, name, dest,
+                declared[name]?.size ?: -1L, cancelled) { p ->
+                onProgress(0.85f + 0.14f * ((i + p) / KARAOKE_IA_FILES.size),
+                    "Scarico $name dal Server casa…")
+            }
+            downloaded[name] = dest
+        }
+        onProgress(0.99f, "Karaoke IA pronto ($engine)")
+        KaraokeAiRunResult(downloaded, engine)
+    } catch (e: CancellationException) {
+        jobId?.let { id ->
+            withContext(NonCancellable) {
+                client.cancelJob(id); client.deleteJob(id)
+            }
+            AppState.addLog("Karaoke IA: job $id annullato e cancellato")
+        }
+        throw e
+    } catch (e: InterruptedException) {
+        jobId?.let { id ->
+            withContext(NonCancellable) {
+                client.cancelJob(id); client.deleteJob(id)
+            }
+            AppState.addLog("Karaoke IA: job $id annullato e cancellato")
+        }
+        throw e
+    } finally {
         jobId?.let { id ->
             withContext(NonCancellable) { client.deleteJob(id) }
         }

@@ -17,14 +17,32 @@ telefono senza account né pubblicità.
   (FFmpegKit è ritirato): AVI/MKV in uscita e codec rari non inclusi in v1.
 
 ## Karaoke
+- **Crea da canzone completa (IA, v2.4.0)**: canzone originale con
+  cantante e base → il Server casa (notebook, consenso esplicito prima
+  di ogni invio) separa voce/base (MDX), trascrive il canto parola per
+  parola (faster-whisper medium, VAD off) e restituisce progetto
+  sincronizzato senza database testi. Testo fornito facoltativo mappato
+  sui tempi della trascrizione (dichiarato: non è allineamento acustico
+  forzato). Editor di correzione frasi con confidenza, ascolto da −2 s,
+  nudge ±0,1/±0,3 s, offset globale; audio finale base / originale /
+  base+voce guida; export LRC avanzato e JSON progetto (condivisibili
+  verso KaraokeLibera). Modelli scaricati separatamente sul server solo
+  su consenso, mai in APK/repository.
 - Base da VoceLibera ("Crea video karaoke") o AudioLibera, o file locale;
   voce guida opzionale regolabile/esclusa.
 - Testi sincronizzati da LRCLIB (gratuito, senza chiave, scaricati su
   richiesta, fonte attribuita) con match artista/titolo/durata e avviso
-  se la durata non combacia; import .lrc/.txt, editor, offset ms, tap-sync.
+  se la durata non combacia; import .lrc/.txt (anche LRC avanzato con
+  tempi parola), editor, offset ms, tap-sync.
 - Anteprima sincronizzata, export MP4 16:9/9:16/1:1 720p/1080p con
   sfondo gradiente animato o immagine, waveform, titolo/artista,
-  countdown, evidenziazione progressiva stimata nella riga.
+  timer a 4 pallini fluidi prima di ogni frase (sinistra/destra/
+  entrambi/nessuno, durata Auto/2/3/4 s), evidenziazione parola per
+  parola con tempi reali quando disponibili, altrimenti stima
+  progressiva nella riga dichiarata.
+- Animazioni interfaccia SuiteMotion (v2.4.0): preset
+  Morbido/Fluido (default)/Vivace in Aspetto, toggle dedicato,
+  anti-laggata al primo frame.
 - Musixmatch non incluso (richiede chiave/licenza personale): futuro.
 - I testi appartengono ai rispettivi autori/editori: se pubblichi il
   video, verifica i diritti.
@@ -228,7 +246,7 @@ validazione sul telefono non sono a posto.
 
 ## Pubblicazione GitHub
 
-- Versione corrente: **2.3.1**
+- Versione corrente: **2.4.1**
 - Storico delle versioni: [CHANGELOG.md](CHANGELOG.md)
 - Licenza: [GPL-3.0](LICENSE). Chi riusa o modifica il codice deve mantenere il progetto open source secondo i termini della licenza.
 - La chiave di firma e le sue password non sono incluse: per compilare una release occorre configurare una propria firma in `keystore.properties` (file escluso da Git).

@@ -70,6 +70,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -266,6 +267,10 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
     var palette by remember { mutableStateOf(prefs.palette) }
     var animated by remember { mutableStateOf(prefs.animated) }
     var glass by remember { mutableStateOf(prefs.glass) }
+    var motionEnabled by remember {
+        mutableStateOf(SuiteMotionPrefs.isEnabled(ctx)) }
+    var motionStyle by remember {
+        mutableStateOf(SuiteMotionPrefs.style(ctx)) }
     var showAppearance by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(Tab.SCARICA) }
     var confirmExit by remember { mutableStateOf(false) }
@@ -445,6 +450,12 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
     }
 
     VideoLiberaTheme(background, themeMode, palette, glass) {
+      CompositionLocalProvider(
+        LocalSuiteMotionEnabled provides
+            (motionEnabled && rememberSystemAnimationsEnabled()),
+        LocalSuiteMotionStyle provides motionStyle,
+      ) {
+        SuiteMotionWarmUp()
         Box(Modifier.fillMaxSize()) {
             AppBackground(background, isDarkTheme(themeMode),
                 animated && !jobRunning)
@@ -455,6 +466,10 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                     palette, { palette = it; prefs.palette = it },
                     animated, { animated = it; prefs.animated = it },
                     glass, { glass = it; prefs.glass = it },
+                    motionEnabled = motionEnabled,
+                    onMotionEnabled = { motionEnabled = it },
+                    motionStyle = motionStyle,
+                    onMotionStyle = { motionStyle = it },
                     onBack = { showAppearance = false },
                     onMessage = ::message,
                 )
@@ -523,7 +538,7 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                         }
                     }
                     incomingError?.let { err ->
-                        SuiteCard {
+                        MainSuiteCard {
                             Text("Condivisione non importata",
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.error)
@@ -533,31 +548,26 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Tab.entries.forEach { t ->
-                            FilterChip(selected = tab == t,
-                                onClick = { tab = t },
-                                colors = contrastChipColors(),
-                                border = contrastChipBorder(tab == t),
-                                label = { Text(t.label, maxLines = 1,
-                                    softWrap = false) },
-                                leadingIcon = {
-                                    Icon(when (t) {
-                                            Tab.SCARICA -> Icons.Filled.Download
-                                            Tab.CONVERTI -> Icons.Filled.Movie
-                                            Tab.STORIE -> Icons.Filled.Smartphone
-                                            Tab.EDITOR -> Icons.Filled.ContentCut
-                                            Tab.KARAOKE -> Icons.Filled.LibraryMusic
-                                        },
-                                        contentDescription = null,
-                                        Modifier.size(18.dp))
-                                })
-                        }
-                    }
-                    Box(Modifier.weight(1f)) {
+                    SuiteTabBar(
+                        items = Tab.entries,
+                        selected = tab,
+                        label = { it.label },
+                        icon = { t ->
+                            when (t) {
+                                Tab.SCARICA -> Icons.Filled.Download
+                                Tab.CONVERTI -> Icons.Filled.Movie
+                                Tab.STORIE -> Icons.Filled.Smartphone
+                                Tab.EDITOR -> Icons.Filled.ContentCut
+                                Tab.KARAOKE -> Icons.Filled.LibraryMusic
+                            }
+                        },
+                        onSelect = { tab = it },
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    SuiteScreenTransition(tab.ordinal,
+                        Modifier.weight(1f)) {
+
                         when (tab) {
                             Tab.SCARICA -> DownloadScreen(download,
                                 incomingLink = incoming?.youtubeLink,
@@ -632,12 +642,14 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                         Text("Resta") }
                 })
         }
+      }
     }
 }
 
 @Composable
-private fun SuiteCard(content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+internal fun MainSuiteCard(content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth().suiteExpand(),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(16.dp),
@@ -647,7 +659,7 @@ private fun SuiteCard(content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChipRow(label: String, options: List<String>, selected: String,
+internal fun ChipRow(label: String, options: List<String>, selected: String,
                     disabled: Set<String> = emptySet(),
                     onSelect: (String) -> Unit) {
     Column {
@@ -821,7 +833,7 @@ private fun ConvertScreen(jobs: MutableList<ConvertJob>,
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SuiteCard {
+        MainSuiteCard {
             Text("Convertitore audio/video",
                 style = MaterialTheme.typography.titleMedium)
             Text(
@@ -875,7 +887,7 @@ private fun ConvertScreen(jobs: MutableList<ConvertJob>,
             }
         }
         if (jobs.isEmpty()) {
-            SuiteCard {
+            MainSuiteCard {
                 Text("Coda vuota. Aggiungi un video o un audio, oppure " +
                     "condividilo qui da un'altra app (anche VoceLibera e " +
                     "AudioLibera).", style = MaterialTheme.typography.bodyMedium)
@@ -975,7 +987,7 @@ private fun JobCard(job: ConvertJob, engines: com.davide.videolibera.media.Engin
                     onRemove: () -> Unit, onMessage: (String) -> Unit) {
     val ctx = LocalContext.current
     val info = job.info
-    SuiteCard {
+    MainSuiteCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(info.name, style = MaterialTheme.typography.titleMedium,
@@ -1460,7 +1472,7 @@ private fun targetSizeTv(info: MediaInfo, resolution: String,
     return w to h
 }
 
-private fun shareFile(ctx: Context, file: File, mime: String) {
+internal fun shareFile(ctx: Context, file: File, mime: String) {
     val uri = FileProvider.getUriForFile(ctx,
         "${ctx.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {
@@ -1556,6 +1568,20 @@ class KaraokeState {
     var lines by mutableStateOf<List<LyricLine>>(emptyList())
     var offsetMs by mutableStateOf(0L)
     var sourceNote by mutableStateOf<String?>(null)
+    /** Volume voce guida nel mix export (0 = solo base). */
+    var guideGain by mutableStateOf(0.25f)
+    /** Timer pallini prima delle frasi (anteprima ed export). */
+    var timerSettings by mutableStateOf(
+        com.davide.videolibera.media.KaraokeTimerSettings())
+    // Karaoke IA da canzone completa (Server casa).
+    var aiRunning by mutableStateOf(false)
+    var aiProgress by mutableStateOf(-1f)
+    var aiPhase by mutableStateOf<String?>(null)
+    var aiError by mutableStateOf<String?>(null)
+    var aiEngine by mutableStateOf<String?>(null)
+    var aiProject by mutableStateOf<
+        com.davide.videolibera.media.KaraokeProject?>(null)
+    @Volatile var aiCancel = false
     var importing by mutableStateOf(false)
     var importError by mutableStateOf<String?>(null)
     // Export in background: stato di processo, sopravvive alla UI.
@@ -1669,7 +1695,6 @@ private fun KaraokeScreen(state: KaraokeState,
     var bgPreset by remember { mutableStateOf("Viola notte") }
     var bgImage by remember { mutableStateOf<Bitmap?>(null) }
     var showWave by remember { mutableStateOf(true) }
-    var guideGain by remember { mutableStateOf(0.25f) }
     var karaokeSemitones by rememberSaveable { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<LrcResult>>(emptyList()) }
@@ -1812,7 +1837,8 @@ private fun KaraokeScreen(state: KaraokeState,
         audioBitrateKbps = if (ytPreset) 320 else 192,
         bgTop = bgTop, bgBottom = bgBottom, accent = accent,
         bgImage = bgImage, showWaveform = showWave,
-        title = state.title, artist = state.artist)
+        title = state.title, artist = state.artist,
+        timer = state.timerSettings)
     val peaksArr = remember(state.basePcm) {
         state.basePcm?.let { peaks(it, 160) } ?: FloatArray(0)
     }
@@ -1822,6 +1848,7 @@ private fun KaraokeScreen(state: KaraokeState,
             state.trimStartMs).coerceAtLeast(0L) else fullDurationMs
     // Chiavi esplicite: offset/trim devono ridisegnare subito, anche in pausa.
     val preview = remember(positionMs, state.lines, state.offsetMs,
+        state.timerSettings,
         state.trimApplied, state.trimStartMs, style, peaksArr, durationMs) {
         val w = 640; val h = (640f * outH / outW).roundToInt().coerceAtLeast(120)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -1833,7 +1860,20 @@ private fun KaraokeScreen(state: KaraokeState,
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SuiteCard {
+        KaraokeAiCard(state, onMessage, onPlayFrom = { ms ->
+            if (state.baseInfo == null) {
+                onMessage("Prima crea o scegli la base")
+            } else {
+                val target = (ms + state.effTrimStartMs).coerceAtLeast(0L)
+                runCatching {
+                    player.seekTo(target.toInt())
+                    player.start()
+                }
+                positionMs = ms.coerceAtLeast(0L)
+                playing = true
+            }
+        })
+        MainSuiteCard {
             Text("Video karaoke", style = MaterialTheme.typography.titleMedium)
             Text("Base da VoceLibera/AudioLibera o file locale, testo " +
                 "sincronizzato da LRCLIB (gratuito, su richiesta) o importato. " +
@@ -1873,15 +1913,15 @@ private fun KaraokeScreen(state: KaraokeState,
             }
             state.guideName?.let {
                 Text("Voce guida: $it", style = MaterialTheme.typography.bodyMedium)
-                Text("Volume voce guida: ${(guideGain * 100).roundToInt()}%" +
-                    if (guideGain == 0f) " (esclusa)" else "",
+                Text("Volume voce guida: ${(state.guideGain * 100).roundToInt()}%" +
+                    if (state.guideGain == 0f) " (esclusa)" else "",
                     style = MaterialTheme.typography.labelLarge)
-                Slider(guideGain, { guideGain = it }, valueRange = 0f..1f)
+                Slider(state.guideGain, { state.guideGain = it }, valueRange = 0f..1f)
             }
         }
         // Taglio silenzio/intro proposto, non distruttivo.
         state.intro?.takeIf { it.kind != IntroKind.NESSUNO || it.endMs > 0 }?.let { ia ->
-            SuiteCard {
+            MainSuiteCard {
                 Text("Inizio e coda della base",
                     style = MaterialTheme.typography.titleMedium)
                 Text(when (ia.kind) {
@@ -1948,7 +1988,7 @@ private fun KaraokeScreen(state: KaraokeState,
             }
         }
         // Anteprima sincronizzata.
-        SuiteCard {
+        MainSuiteCard {
             Text("Anteprima", style = MaterialTheme.typography.titleMedium)
             Image(preview.asImageBitmap(), contentDescription = "Anteprima karaoke",
                 Modifier.fillMaxWidth().aspectRatio(outW.toFloat() / outH)
@@ -2066,7 +2106,7 @@ private fun KaraokeScreen(state: KaraokeState,
             }
         }
         // Testo.
-        SuiteCard {
+        MainSuiteCard {
             Text("Testo sincronizzato", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(state.title, { state.title = it },
@@ -2189,7 +2229,7 @@ private fun KaraokeScreen(state: KaraokeState,
             }
         }
         // Stile ed export.
-        SuiteCard {
+        MainSuiteCard {
             Text("Stile ed export", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
@@ -2331,7 +2371,7 @@ private fun KaraokeScreen(state: KaraokeState,
                         // Snapshot parametri: l'export continua fuori
                         // app anche se la schermata viene distrutta.
                         val styleSnap = style
-                        val gainSnap = guideGain
+                        val gainSnap = state.guideGain
                         val ytSnap = ytPreset
                         val semiSnap = karaokeSemitones
                         val outWSnap = outW; val outHSnap = outH

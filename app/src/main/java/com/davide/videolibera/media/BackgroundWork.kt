@@ -61,6 +61,7 @@ enum class BgKind(val tab: String, val label: String) {
     CONVERT("convert", "Conversione"),
     STORIES("stories", "Dividi per Storie/Stato"),
     KARAOKE("karaoke", "Export karaoke"),
+    KARAOKE_IA("karaoke", "Karaoke IA da canzone completa"),
     DOWNLOAD("download", "Download"),
     IMPORT("editor", "Importazione"),
 }
