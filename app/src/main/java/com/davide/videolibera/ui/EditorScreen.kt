@@ -416,6 +416,9 @@ private class EditorState {
     var projectLoaded = false
     var handledIncomingStamp = 0L
     var asrPackId by mutableStateOf("asr-rapido")
+    // Scelta Telefono/Server casa dell'export: in sessione, così
+    // cambiando sezione e tornando resta quella scelta (v2.6.0).
+    val processingState = mutableStateOf("Telefono")
     var semTick by mutableIntStateOf(0)
     val undoStack = ArrayDeque<EditorProject>()
     val redoStack = ArrayDeque<EditorProject>()
@@ -441,6 +444,25 @@ private fun EditorCard(content: @Composable () -> Unit) {
  */
 private object EditorSession {
     val state = EditorState()
+}
+
+/**
+ * Stato Editor per la testa fissa v2.6.0, leggibile da ogni sezione
+ * senza esporre lo stato privato: clip in timeline, lavoro in corso
+ * o anteprima in riproduzione. Legge snapshot Compose, quindi la
+ * testa si aggiorna da sola quando lo stato cambia.
+ */
+internal fun editorHeaderStatus(): String {
+    val s = EditorSession.state
+    val clips = s.project.clips.size
+    return when {
+        s.busy != null -> "Editor: ${s.busy}" +
+            if (s.progress >= 0f)
+                " · ${(s.progress * 100).toInt()}%" else ""
+        clips == 0 -> "Editor: timeline vuota"
+        s.playing -> "Editor: $clips clip · anteprima in riproduzione"
+        else -> "Editor: $clips clip in timeline"
+    }
 }
 
 @Composable
@@ -1529,7 +1551,7 @@ fun EditorScreen(incoming: IncomingShare? = null,
     fun ExportCard() {
         // Elaborazione export: Telefono (timeline completa) o Server
         // casa (solo clip video singola con taglio, dichiarato).
-        var processing by remember { mutableStateOf("Telefono") }
+        var processing by state.processingState
         var showServerConsent by remember { mutableStateOf(false) }
         var serverDownMsg by remember { mutableStateOf<String?>(null) }
         var checkingServer by remember { mutableStateOf(false) }
@@ -1883,7 +1905,7 @@ fun EditorScreen(incoming: IncomingShare? = null,
                 AutoMontage()
                 ExportCard()
             }
-            Spacer(Modifier.height(96.dp))
+            Spacer(Modifier.height(112.dp))
         }
     }
 }

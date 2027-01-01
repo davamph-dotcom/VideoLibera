@@ -68,6 +68,23 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /**
+ * Campi Karaoke IA in sessione (v2.6.0): canzone scelta, lingua,
+ * testo incollato e correzione in corso restano cambiando sezione
+ * e tornando; il consenso resta un dialogo locale, mai persistito.
+ */
+private object KaraokeAiSession {
+    val songUriState = mutableStateOf<Uri?>(null)
+    val songNameState = mutableStateOf<String?>(null)
+    val languageState = mutableStateOf("Automatico")
+    val lyricsTextState = mutableStateOf("")
+    val showLyricsFieldState = mutableStateOf(false)
+    val audioModeState = mutableStateOf("Base + voce guida")
+    val allowModelDownloadState = mutableStateOf(false)
+    val editIndexState = mutableStateOf(-1)
+    val editTextState = mutableStateOf("")
+}
+
+/**
  * Scheda "Crea da canzone completa": canzone originale -> Server casa
  * separa voce/base, trascrive il canto parola per parola e restituisce
  * progetto sincronizzato; qui consenso, progresso per fasi, timer,
@@ -81,16 +98,16 @@ internal fun KaraokeAiCard(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var songUri by remember { mutableStateOf<Uri?>(null) }
-    var songName by remember { mutableStateOf<String?>(null) }
-    var language by remember { mutableStateOf("Automatico") }
-    var lyricsText by remember { mutableStateOf("") }
-    var showLyricsField by remember { mutableStateOf(false) }
-    var audioMode by remember { mutableStateOf("Base + voce guida") }
-    var allowModelDownload by remember { mutableStateOf(false) }
+    var songUri by KaraokeAiSession.songUriState
+    var songName by KaraokeAiSession.songNameState
+    var language by KaraokeAiSession.languageState
+    var lyricsText by KaraokeAiSession.lyricsTextState
+    var showLyricsField by KaraokeAiSession.showLyricsFieldState
+    var audioMode by KaraokeAiSession.audioModeState
+    var allowModelDownload by KaraokeAiSession.allowModelDownloadState
     var showConsent by remember { mutableStateOf(false) }
-    var editIndex by remember { mutableStateOf(-1) }
-    var editText by remember { mutableStateOf("") }
+    var editIndex by KaraokeAiSession.editIndexState
+    var editText by KaraokeAiSession.editTextState
 
     // Timer pallini: scelta ricordata tra riavvii (default Sinistra/Auto).
     LaunchedEffect(Unit) {

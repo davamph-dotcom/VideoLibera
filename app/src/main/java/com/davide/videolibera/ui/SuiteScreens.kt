@@ -361,12 +361,19 @@ private fun InfoCard() {
     SuiteCard {
         Text("Info, limiti e licenze", style = MaterialTheme.typography.titleLarge)
         Text(
-            "• VideoLibera v2.5.0: convertitore audio/video, divisione per " +
+            "• VideoLibera v2.6.0: convertitore audio/video, divisione per " +
                 "Storie/Stato, editor e creatore di video " +
                 "karaoke, sul telefono o sul Server casa (notebook), " +
                 "senza account né pubblicità. " +
                 "Codice originale, nessun codice di CapCut/Concat/OpenCut.\n" +
-                "• Storie/Stato (scheda Storie o Condividi → \"Dividi per " +
+                "• Interfaccia: prima schermata Converti, stato sempre " +
+                "visibile in testa e menu \"Cosa vuoi fare?\" con una " +
+                "sezione alla volta (Converti, Editor, Karaoke, " +
+                "Scarica, Storie). Campi e lavori restano in memoria " +
+                "cambiando sezione; ingranaggio Aspetto in basso a " +
+                "destra sopra la barra di sistema, pressione lunga = " +
+                "pannello rapido.\n" +
+                "• Storie/Stato (sezione Storie o Condividi → \"Dividi per " +
                 "Storie/Stato con VideoLibera\"): parti numerate Instagram " +
                 "60 s, WhatsApp 90 s o personalizzate 15/30/60/90 s, " +
                 "anteprima con miniature e durate, inquadratura originale " +

@@ -218,7 +218,8 @@ fun DownloadScreen(
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp, vertical = 8.dp),
+        .padding(androidx.compose.foundation.layout.PaddingValues(
+            start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
         Text("Scarica da YouTube",

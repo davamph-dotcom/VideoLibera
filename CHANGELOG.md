@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.6.0] - 2027-01-01
+
+- **Riorganizzazione UI (piano suite, una app alla volta)**:
+  prima schermata Converti (azione principale), stato sempre
+  visibile in testa (coda Converti, Editor, Karaoke, Scarica,
+  Storie, Server casa) e menu "Cosa vuoi fare?" con una sezione
+  alla volta: Converti, Editor, Karaoke, Scarica e Storie
+  (sezione esistente conservata). Indietro da una sezione torna
+  a Converti, da Converti chiede conferma uscita come prima.
+- Nessuna funzione rimossa: convertitore con preset e
+  Fluidifica, editor con analisi locale, karaoke classico e IA,
+  download YouTube con HDR dichiarato, divisione Storie/Stato,
+  Server casa con consenso a ogni invio, Aspetto, Le tue app,
+  Info/limiti e log copiabile invariati.
+- Campi e stato restano in memoria cambiando sezione: oltre a
+  coda, progetto editor, base/testo karaoke, link Scarica e
+  video Storie, ora anche aspetto/qualità/sfondo/preset karaoke,
+  testo in modifica, posizione anteprima, canzone/lingua/testo
+  Karaoke IA e scelta Telefono/Server casa dell'export Editor.
+  Lavori in background e riproduzioni non si fermano.
+- Etichette intere in FlowRow (a carattere grande i chip vanno
+  a capo interi), contenuto con fine scroll sopra
+  l'ingranaggio, ingranaggio Aspetto flottante in basso a destra
+  sollevato sopra la barra di sistema; pressione lunga =
+  pannello rapido come prima. Stessa firma, aggiornamento
+  diretto con dati preservati.
+
 ## [2.5.2] - 2026-12-31
 
 - Correzione karaoke IA/Server casa: un job appena avviato veniva
@@ -9,7 +36,6 @@
   correttamente e un job in esecuzione non risulta più fallito.
   Stessa firma, aggiornamento diretto con dati preservati.
 
-
 ## [2.5.1] - 2026-12-31
 
 - Correzione regressione SuiteMotion all'apertura: la prima
@@ -18,7 +44,6 @@
   assestato (0), con test di regressione dedicato. Pannello rapido
   e Karaoke IA invariati; stessa firma, aggiornamento diretto con
   dati preservati.
-
 
 ## [2.5.0] - 2026-12-31
 
@@ -41,7 +66,6 @@
   tutto campo, simbolo dentro la safe-zone con maschere
   tonda/squircle/quadrata. Solo icona: nessuna funzione, dato o
   permesso cambiato; stessa firma, aggiornamento diretto.
-
 
 ## [2.4.0] - 2026-12-31
 
@@ -70,8 +94,8 @@
 
 ## [2.3.1] - 2026-12-24
 
-- Aggiornamenti OTA: sezione Aggiornamenti in Aspetto, controllo manuale via update.json, download con verifica SHA-256/package/firma e conferma Android (niente installazione silenziosa).
-
+- Aggiornamenti OTA in Aspetto (controllo manuale, changelog,
+  verifica SHA-256/pacchetto/versione/firma, conferma Android).
 
 ## [2.3.0] - 2026-12-22
 

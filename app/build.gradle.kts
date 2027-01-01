@@ -22,8 +22,8 @@ android {
         targetSdk = 35
         // Solo arm64: motori AI nativi sherpa-onnx/ONNX Runtime.
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 27
-        versionName = "2.5.2"
+        versionCode = 28
+        versionName = "2.6.0"
     }
     signingConfigs {
         create("stable") {

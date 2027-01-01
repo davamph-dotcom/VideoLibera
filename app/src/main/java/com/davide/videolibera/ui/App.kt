@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -188,9 +189,36 @@ private class Prefs(ctx: Context) {
         set(v) = sp.edit().putBoolean(QuickPanelLogic.HINT_KEY, v).apply()
 }
 
+/**
+ * Sezioni v2.6.0 (piano UI suite, una app alla volta): menu
+ * "Cosa vuoi fare?" con una sezione alla volta. Converti è la prima
+ * schermata (azione principale), poi Editor, Karaoke e Scarica;
+ * Storie (sezione esistente) resta conservata in coda. Nessuna
+ * funzione rimossa nel riordino: stato e campi vivono in UiSession /
+ * EditorSession, cambiando sezione non si perde niente e i lavori
+ * in corso non si fermano.
+ */
 enum class Tab(val label: String) {
-    SCARICA("Scarica"), CONVERTI("Converti"), STORIE("Storie"),
-    EDITOR("Editor"), KARAOKE("Karaoke")
+    CONVERTI("Converti"), EDITOR("Editor"), KARAOKE("Karaoke"),
+    SCARICA("Scarica"), STORIE("Storie")
+}
+
+/** Sezione principale: prima schermata e destinazione di Indietro. */
+internal fun videoPrimaryTab(): Tab = Tab.CONVERTI
+
+/** Descrizione breve della sezione aperta, sotto "Cosa vuoi fare?". */
+internal fun videoSectionHint(tab: Tab): String = when (tab) {
+    Tab.CONVERTI -> "Converti: file audio/video, preset TV Box e " +
+        "YouTube, Fluidifica 30→60 fps, Telefono o Server casa."
+    Tab.EDITOR -> "Editor: timeline, anteprima, montaggio con " +
+        "analisi locale e export; progetto salvato in automatico."
+    Tab.KARAOKE -> "Karaoke: video con testo sincronizzato dalla " +
+        "base, oppure creato da canzone completa con l'IA sul " +
+        "Server casa."
+    Tab.SCARICA -> "Scarica: link YouTube, formati reali con " +
+        "HDR/SDR dichiarati, nessun aggiramento di DRM o login."
+    Tab.STORIE -> "Storie: divide un video lungo in parti numerate " +
+        "per Instagram o WhatsApp."
 }
 
 class ConvertJob(val info: MediaInfo) {
@@ -261,6 +289,7 @@ internal fun rememberNotifPermissionRequester(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoLiberaApp(incoming: IncomingShare?) {
     val ctx = LocalContext.current
@@ -283,7 +312,7 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
         quickHintSeen = true
         prefs.quickPanelHintSeen = true
     }
-    var tab by remember { mutableStateOf(Tab.SCARICA) }
+    var tab by remember { mutableStateOf(videoPrimaryTab()) }
     var confirmExit by remember { mutableStateOf(false) }
     val bgJobs by BackgroundWork.jobs.collectAsState()
     val jobRunning = bgJobs.isNotEmpty()
@@ -457,7 +486,7 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
             // Indietro chiude solo il pannello rapido, sezione intatta.
             showQuickPanel -> showQuickPanel = false
             showAppearance -> showAppearance = false
-            tab != Tab.SCARICA -> tab = Tab.SCARICA
+            tab != videoPrimaryTab() -> tab = videoPrimaryTab()
             else -> confirmExit = true
         }
     }
@@ -498,67 +527,143 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                 Column(Modifier.fillMaxSize().padding(
                     top = insets.calculateTopPadding(),
                     bottom = insets.calculateBottomPadding())) {
-                    // Header compatto con gear (lezione AudioLibera:
-                    // niente flottante sopra i controlli).
-                    Row(Modifier.fillMaxWidth().padding(
-                        start = 16.dp, end = 8.dp, top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
+                    // Testa fissa v2.6.0 (piano UI suite): titolo,
+                    // stato importante sempre visibile e menu
+                    // "Cosa vuoi fare?"; sotto, una sezione alla
+                    // volta. Ingranaggio Aspetto flottante in basso
+                    // a destra, sollevato sopra la navbar.
+                    Column(Modifier.fillMaxWidth().padding(
+                        start = 16.dp, end = 16.dp, top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column {
                             // Testo con bordo opposto: leggibile su
                             // tutti gli sfondi animati, chiaro/scuro.
                             HaloText("VideoLibera",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1, softWrap = false)
-                            HaloText("Scarica, converti, monta e video karaoke",
+                            HaloText("Converti, monta, karaoke e scarica",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, softWrap = false)
                         }
-                        ContrastIconButton(Icons.Filled.Settings,
-                            "Impostazioni aspetto",
-                            onClick = { showAppearance = true },
-                            size = 44.dp, iconSize = 24.dp,
-                            onLongClick = {
-                                haptics.performHapticFeedback(
-                                    androidx.compose.ui.hapticfeedback
-                                        .HapticFeedbackType.LongPress)
-                                dismissQuickHint()
-                                showQuickPanel = true
-                            },
-                            longClickLabel = "Apri pannello rapido")
-                    }
-                    // Suggerimento una tantum sotto l'ingranaggio:
-                    // chiudibile, ricordato, non ricompare.
-                    if (QuickPanelLogic.shouldShowHint(quickHintSeen)) {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .padding(end = 12.dp, top = 2.dp),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme
-                                        .surfaceContainerHigh.copy(alpha = 0.95f))
-                                    .padding(start = 12.dp, end = 4.dp,
-                                        top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Tieni premuto: pannello rapido",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1, softWrap = false)
-                                IconButton(
-                                    onClick = { dismissQuickHint() },
-                                    modifier = Modifier.size(32.dp),
-                                ) {
-                                    Icon(Icons.Filled.Close,
-                                        contentDescription =
-                                            "Chiudi suggerimento",
-                                        modifier = Modifier.size(16.dp))
+                        // Stato in testa, qualunque sezione sia aperta:
+                        // coda Converti, Editor, Karaoke, Scarica,
+                        // Storie e Server casa. Legge lo stato di
+                        // processo (UiSession/EditorSession), quindi
+                        // resta vero anche cambiando sezione.
+                        val serverConfigured = remember(showAppearance) {
+                            ServerPrefs.configured(ctx)
+                        }
+                        MainSuiteCard {
+                            Text(
+                                buildString {
+                                    append(
+                                        when {
+                                            UiSession.convertRunning ->
+                                                "Converti: conversione in corso"
+                                            jobs.isEmpty() ->
+                                                "Converti: nessun file in coda"
+                                            else -> "Converti: ${jobs.size} " +
+                                                "file in coda"
+                                        })
+                                    append(" · " + editorHeaderStatus())
+                                    append("\nKaraoke: " + when {
+                                        karaoke.aiRunning ->
+                                            "creazione IA in corso" +
+                                                (karaoke.aiPhase?.let {
+                                                    " · $it" } ?: "")
+                                        karaoke.exporting ->
+                                            "export video in corso"
+                                        karaoke.baseInfo != null ->
+                                            "base pronta" +
+                                                if (karaoke.lines.isNotEmpty())
+                                                    " · ${karaoke.lines.size} frasi"
+                                                else " · testo da scegliere"
+                                        else -> "nessuna base scelta"
+                                    })
+                                    append(" · Scarica: " + when {
+                                        download.downloading ->
+                                            "download in corso" +
+                                                if (download.progress > 0f)
+                                                    " · ${(download.progress * 100).roundToInt()}%"
+                                                else ""
+                                        download.analyzing ->
+                                            "analisi del link in corso"
+                                        download.video != null ->
+                                            "video analizzato, formati pronti"
+                                        download.resultFile != null ->
+                                            "ultimo download pronto"
+                                        else -> "nessun link analizzato"
+                                    })
+                                    append("\nStorie: " + when {
+                                        UiSession.stories.running ->
+                                            "divisione in corso"
+                                        UiSession.stories.results.isNotEmpty() ->
+                                            "${UiSession.stories.results.size} parti pronte"
+                                        UiSession.stories.info != null ->
+                                            "video pronto da dividere"
+                                        else -> "nessun video scelto"
+                                    })
+                                    append(" · Server casa: " +
+                                        if (serverConfigured)
+                                            "configurato, consenso a ogni invio"
+                                        else "non configurato (ingranaggio)")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold)
+                        }
+                        // "Cosa vuoi fare?": chip interi in FlowRow,
+                        // una sezione alla volta sotto; a carattere
+                        // grande i chip vanno a capo interi, mai
+                        // etichette spezzate a metà parola.
+                        MainSuiteCard {
+                            Text("Cosa vuoi fare?",
+                                style = MaterialTheme.typography.titleMedium)
+                            FlowRow(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(8.dp)) {
+                                Tab.entries.forEach { t ->
+                                    FilterChip(
+                                        selected = tab == t,
+                                        onClick = {
+                                            if (tab != t) {
+                                                tab = t
+                                                AppState.addLog(
+                                                    "Sezione: ${t.label}")
+                                            }
+                                        },
+                                        colors = contrastChipColors(),
+                                        border = contrastChipBorder(tab == t),
+                                        leadingIcon = {
+                                            Icon(
+                                                when (t) {
+                                                    Tab.CONVERTI ->
+                                                        Icons.Filled.Movie
+                                                    Tab.EDITOR ->
+                                                        Icons.Filled.ContentCut
+                                                    Tab.KARAOKE ->
+                                                        Icons.Filled.LibraryMusic
+                                                    Tab.SCARICA ->
+                                                        Icons.Filled.Download
+                                                    Tab.STORIE ->
+                                                        Icons.Filled.Smartphone
+                                                },
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp))
+                                        },
+                                        label = {
+                                            Text(t.label, maxLines = 1,
+                                                softWrap = false)
+                                        })
                                 }
                             }
+                            Text(videoSectionHint(tab),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant)
                         }
                     }
                     CrashBanner(onMessage = ::message)
@@ -608,23 +713,6 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                             }
                         }
                     }
-                    SuiteTabBar(
-                        items = Tab.entries,
-                        selected = tab,
-                        label = { it.label },
-                        icon = { t ->
-                            when (t) {
-                                Tab.SCARICA -> Icons.Filled.Download
-                                Tab.CONVERTI -> Icons.Filled.Movie
-                                Tab.STORIE -> Icons.Filled.Smartphone
-                                Tab.EDITOR -> Icons.Filled.ContentCut
-                                Tab.KARAOKE -> Icons.Filled.LibraryMusic
-                            }
-                        },
-                        onSelect = { tab = it },
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
                     SuiteScreenTransition(tab.ordinal,
                         Modifier.weight(1f)) {
 
@@ -681,6 +769,68 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                     }
                 }
             }
+            // Ingranaggio Aspetto flottante (v2.6.0): basso a destra,
+            // sollevato sopra la navbar di sistema (insets + 24dp).
+            // Il contenuto delle sezioni ha 112dp di fine scroll,
+            // così l'ultimo elemento resta leggibile e toccabile
+            // sopra di lui. Tocco = Aspetto, pressione lunga =
+            // pannello rapido, come prima.
+            if (!showAppearance) {
+                val gearInsets = WindowInsets.systemBars.union(
+                    WindowInsets.displayCutout).asPaddingValues()
+                ContrastIconButton(Icons.Filled.Settings,
+                    "Impostazioni aspetto",
+                    onClick = { showAppearance = true },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(
+                            end = gearInsets.calculateEndPadding(
+                                androidx.compose.ui.unit.LayoutDirection.Ltr) +
+                                18.dp,
+                            bottom = gearInsets.calculateBottomPadding() +
+                                24.dp),
+                    size = 64.dp, iconSize = 30.dp,
+                    onLongClick = {
+                        haptics.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback
+                                .HapticFeedbackType.LongPress)
+                        dismissQuickHint()
+                        showQuickPanel = true
+                    },
+                    longClickLabel = "Apri pannello rapido")
+                // Suggerimento una tantum sopra l'ingranaggio:
+                // chiudibile, ricordato, non ricompare.
+                if (!showQuickPanel &&
+                    QuickPanelLogic.shouldShowHint(quickHintSeen)) {
+                    Row(
+                        Modifier.align(Alignment.BottomEnd)
+                            .padding(
+                                end = gearInsets.calculateEndPadding(
+                                    androidx.compose.ui.unit
+                                        .LayoutDirection.Ltr) + 18.dp,
+                                bottom = gearInsets
+                                    .calculateBottomPadding() + 96.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme
+                                .surfaceContainerHigh.copy(alpha = 0.95f))
+                            .padding(start = 12.dp, end = 4.dp,
+                                top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Tieni premuto: pannello rapido",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, softWrap = false)
+                        IconButton(
+                            onClick = { dismissQuickHint() },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Filled.Close,
+                                contentDescription =
+                                    "Chiudi suggerimento",
+                                modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
             // Pannello rapido sopra la sezione corrente: cambi
             // immediati, lavori in corso e sezione intatti.
             QuickPanelSheet(
@@ -706,7 +856,11 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                 onDismiss = { showQuickPanel = false },
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)
-                .padding(16.dp))
+                .padding(
+                    start = 16.dp, end = 96.dp,
+                    bottom = WindowInsets.systemBars.union(
+                        WindowInsets.displayCutout).asPaddingValues()
+                        .calculateBottomPadding() + 24.dp))
         }
         if (confirmExit) {
             AlertDialog(
@@ -748,7 +902,8 @@ internal fun ChipRow(label: String, options: List<String>, selected: String,
                     onSelect: (String) -> Unit) {
     Column {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             options.forEach { o ->
                 FilterChip(selected = o == selected, onClick = { onSelect(o) },
                     enabled = o !in disabled,
@@ -915,7 +1070,8 @@ private fun ConvertScreen(jobs: MutableList<ConvertJob>,
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp, vertical = 8.dp),
+        .padding(androidx.compose.foundation.layout.PaddingValues(
+            start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MainSuiteCard {
             Text("Convertitore audio/video",
@@ -1682,6 +1838,26 @@ class KaraokeState {
     var trimEndMs by mutableStateOf(0L) // 0 = fino in fondo
     val effTrimStartMs: Long get() = if (trimApplied) trimStartMs else 0L
     val effOffsetMs: Long get() = offsetMs - effTrimStartMs
+    // Campi interfaccia Karaoke in sessione (v2.6.0): cambiando
+    // sezione e tornando restano aspetto/qualità/sfondo/testo in
+    // modifica/preset/posizione anteprima, non ripartono da zero.
+    val aspectState = mutableStateOf("16:9")
+    val qualityState = mutableStateOf("720p")
+    val fpsState = mutableStateOf(30)
+    val bgPresetState = mutableStateOf("Viola notte")
+    val bgImageState = mutableStateOf<Bitmap?>(null)
+    val showWaveState = mutableStateOf(true)
+    val semitonesState = mutableIntStateOf(0)
+    val searchingState = mutableStateOf(false)
+    val searchResultsState = mutableStateOf<List<LrcResult>>(emptyList())
+    val editorTextState = mutableStateOf("")
+    val showEditorState = mutableStateOf(false)
+    val tapModeState = mutableStateOf(false)
+    val ytPresetState = mutableStateOf(false)
+    val loopIngressState = mutableStateOf(false)
+    val previewPositionState = mutableStateOf(0L)
+    /** URI base già caricata nel player anteprima (posizione da tenere). */
+    var previewLoadedUri: String? = null
 
     /** Copia streaming in cache: il grant URI del mittente può scadere e
      *  il file (WAV Teorema ~35 MB) non va mai letto tutto in RAM. */
@@ -1773,36 +1949,46 @@ private fun KaraokeScreen(state: KaraokeState,
                           onMessage: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var aspect by remember { mutableStateOf("16:9") }
-    var quality by remember { mutableStateOf("720p") }
-    var karaokeFps by remember { mutableStateOf(30) }
-    var bgPreset by remember { mutableStateOf("Viola notte") }
-    var bgImage by remember { mutableStateOf<Bitmap?>(null) }
-    var showWave by remember { mutableStateOf(true) }
-    var karaokeSemitones by rememberSaveable { mutableIntStateOf(0) }
-    var searching by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf<List<LrcResult>>(emptyList()) }
-    var editorText by remember { mutableStateOf("") }
-    var showEditor by remember { mutableStateOf(false) }
+    // Campi in sessione (KaraokeState): restano cambiando sezione.
+    var aspect by state.aspectState
+    var quality by state.qualityState
+    var karaokeFps by state.fpsState
+    var bgPreset by state.bgPresetState
+    var bgImage by state.bgImageState
+    var showWave by state.showWaveState
+    var karaokeSemitones by state.semitonesState
+    var searching by state.searchingState
+    var results by state.searchResultsState
+    var editorText by state.editorTextState
+    var showEditor by state.showEditorState
     val exporting = state.exporting
     val exportProgress = state.exportProgress
     val exportResult = state.exportResult
     val exportFile = state.exportFile
     val requestNotif = rememberNotifPermissionRequester(onMessage)
-    var tapMode by remember { mutableStateOf(false) }
-    var ytPreset by remember { mutableStateOf(false) }
-    var loopIngress by remember { mutableStateOf(false) }
+    var tapMode by state.tapModeState
+    var ytPreset by state.ytPresetState
+    var loopIngress by state.loopIngressState
 
     // Player anteprima sulla base.
     val player = remember { MediaPlayer() }
     var playing by remember { mutableStateOf(false) }
-    var positionMs by remember { mutableStateOf(0L) }
+    var positionMs by state.previewPositionState
     DisposableEffect(Unit) { onDispose { runCatching { player.release() } } }
     LaunchedEffect(state.baseInfo?.uri) {
         val uri = state.baseInfo?.uri ?: return@LaunchedEffect
+        // Stessa base già caricata (ritorno da un'altra sezione):
+        // ricarica il player ma tiene la posizione anteprima.
+        val sameBase = state.previewLoadedUri == uri.toString()
         runCatching {
             player.reset(); player.setDataSource(ctx, uri); player.prepare()
-            positionMs = 0; playing = false
+            if (sameBase && positionMs > 0) {
+                player.seekTo((positionMs + state.effTrimStartMs).toInt())
+            } else {
+                positionMs = 0
+            }
+            playing = false
+            state.previewLoadedUri = uri.toString()
         }.onFailure { AppState.addLog("Player anteprima: ${it.message}") }
     }
     LaunchedEffect(playing, loopIngress, state.effOffsetMs, state.lines) {
@@ -1942,7 +2128,8 @@ private fun KaraokeScreen(state: KaraokeState,
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp, vertical = 8.dp),
+        .padding(androidx.compose.foundation.layout.PaddingValues(
+            start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         KaraokeAiCard(state, onMessage, onPlayFrom = { ms ->
             if (state.baseInfo == null) {
