@@ -1882,7 +1882,7 @@ fun EditorScreen(incoming: IncomingShare? = null,
         val wide = maxWidth >= 840.dp
         Column(Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1893,17 +1893,37 @@ fun EditorScreen(incoming: IncomingShare? = null,
                     }
                     Column(Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ClipControls()
-                        AutoMontage()
-                        ExportCard()
+                        // Schema B dichiarato (UI ibrida v2.7.0):
+                        // anteprima e timeline (contenuto dominante,
+                        // colonna sinistra) sempre visibili; blocchi
+                        // secondari collassabili chiusi di default.
+                        CollapsibleSection(
+                            videoEditorCollapsibleTitles()[0]) {
+                            ClipControls() }
+                        CollapsibleSection(
+                            videoEditorCollapsibleTitles()[1]) {
+                            AutoMontage() }
+                        CollapsibleSection(
+                            videoEditorCollapsibleTitles()[2]) {
+                            ExportCard() }
                     }
                 }
             } else {
+                // Schema B dichiarato (UI ibrida v2.7.0): anteprima
+                // e timeline sempre visibili in testa (contenuto
+                // dominante); controlli clip, montaggio automatico
+                // ed export sotto, collassabili chiusi di default
+                // con titolo visibile e "Mostra". Nessuna funzione
+                // rimossa; stato progetto/lavori in EditorSession,
+                // collassare non ferma niente.
                 Preview()
                 Timeline()
-                ClipControls()
-                AutoMontage()
-                ExportCard()
+                CollapsibleSection(videoEditorCollapsibleTitles()[0]) {
+                    ClipControls() }
+                CollapsibleSection(videoEditorCollapsibleTitles()[1]) {
+                    AutoMontage() }
+                CollapsibleSection(videoEditorCollapsibleTitles()[2]) {
+                    ExportCard() }
             }
             Spacer(Modifier.height(112.dp))
         }

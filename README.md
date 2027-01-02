@@ -4,12 +4,17 @@ Sesta app della suite di Davide: convertitore audio/video e creatore di
 video karaoke, originale, gratuito e open source (GPL-3.0), tutto sul
 telefono senza account né pubblicità.
 
-## Interfaccia (v2.6.0)
-Prima schermata Converti, stato sempre visibile in testa e menu
-"Cosa vuoi fare?" con una sezione alla volta: Converti, Editor,
-Karaoke, Scarica, Storie. Campi e lavori restano in memoria cambiando
-sezione; ingranaggio Aspetto in basso a destra sopra la barra di
-sistema (pressione lunga = pannello rapido tema/animazioni/sfondo).
+## Interfaccia (v2.7.0, UI ibrida)
+Schema A compatto: header ridotto, stato in una sola riga scorribile
+e chip di sezione piccoli in una riga scorribile (etichette intere),
+contenuto video/editor subito sotto a piena altezza. Una sezione alla
+volta: Converti (prima schermata), Editor, Karaoke, Scarica, Storie.
+Schema B collassabile solo nell'Editor, dove anteprima e timeline
+dominano e restano sempre visibili: controlli clip, montaggio
+automatico ed export sotto, collassabili con "Mostra". Campi e lavori
+restano in memoria cambiando sezione; ingranaggio Aspetto in basso a
+destra sopra la barra di sistema (pressione lunga = pannello rapido
+tema/animazioni/sfondo).
 
 ## Convertitore
 - Import/share/open-with audio e video, metadati sorgente, coda con
@@ -253,7 +258,7 @@ validazione sul telefono non sono a posto.
 
 ## Pubblicazione GitHub
 
-- Versione corrente: **2.6.0**
+- Versione corrente: **2.7.0**
 - Storico delle versioni: [CHANGELOG.md](CHANGELOG.md)
 - Licenza: [GPL-3.0](LICENSE). Chi riusa o modifica il codice deve mantenere il progetto open source secondo i termini della licenza.
 - La chiave di firma e le sue password non sono incluse: per compilare una release occorre configurare una propria firma in `keystore.properties` (file escluso da Git).

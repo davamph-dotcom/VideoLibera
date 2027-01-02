@@ -89,6 +89,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -219,6 +220,66 @@ internal fun videoSectionHint(tab: Tab): String = when (tab) {
         "HDR/SDR dichiarati, nessun aggiramento di DRM o login."
     Tab.STORIE -> "Storie: divide un video lungo in parti numerate " +
         "per Instagram o WhatsApp."
+}
+
+/**
+ * UI ibrida v2.7.0 (approvata Davide, quarta app dopo CasaLibera
+ * 2.1.5, SuiteLibera 1.0.7 e VoceLibera 2.8.0). Schema A compatto:
+ * header ridotto, stato in una sola riga scorribile, chip di sezione
+ * piccoli in una riga scorribile, contenuto (video/editor) subito
+ * sotto a piena altezza. Etichette sempre intere, mai spezzate o
+ * troncate: se a carattere grande non ci stanno, la riga scorre.
+ */
+@Composable
+internal fun ChipScrollRow(content: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+/** Etichetta chip compatta Schema A: intera, una riga, 12sp nominali. */
+@Composable
+internal fun CompactChipLabel(text: String) {
+    val fontScale = LocalDensity.current.fontScale
+    val nominalSp = 12f / fontScale.coerceIn(1f, 1.3f)
+    Text(text, maxLines = 1, softWrap = false,
+        fontSize = nominalSp.sp, lineHeight = (nominalSp * 1.25f).sp)
+}
+
+/**
+ * Schema B collassabile, dichiarato solo dove il contenuto domina:
+ * nell'Editor anteprima e timeline restano sempre visibili in testa,
+ * i blocchi secondari sotto (controlli clip, montaggio automatico,
+ * export) sono collassabili chiusi di default, con titolo visibile e
+ * tutto raggiungibile con "Mostra". Mai su azioni principali,
+ * anteprima o timeline.
+ */
+internal fun videoEditorCollapsibleTitles(): List<String> = listOf(
+    "Controlli clip", "Montaggio automatico", "Export")
+
+@Composable
+internal fun CollapsibleSection(
+    title: String,
+    initiallyExpanded: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    var expanded by rememberSaveable(title) {
+        mutableStateOf(initiallyExpanded) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Nascondi" else "Mostra",
+                    maxLines = 1, softWrap = false)
+            }
+        }
+        if (expanded) content()
+    }
 }
 
 class ConvertJob(val info: MediaInfo) {
@@ -527,144 +588,162 @@ fun VideoLiberaApp(incoming: IncomingShare?) {
                 Column(Modifier.fillMaxSize().padding(
                     top = insets.calculateTopPadding(),
                     bottom = insets.calculateBottomPadding())) {
-                    // Testa fissa v2.6.0 (piano UI suite): titolo,
-                    // stato importante sempre visibile e menu
-                    // "Cosa vuoi fare?"; sotto, una sezione alla
-                    // volta. Ingranaggio Aspetto flottante in basso
-                    // a destra, sollevato sopra la navbar.
+                    // UI ibrida v2.7.0, Schema A compatto (approvato
+                    // Davide): header ridotto, stato in UNA riga
+                    // scorribile, chip di sezione piccoli in riga
+                    // orizzontale scorribile, contenuto video/editor
+                    // subito sotto a piena altezza. Insets: top da
+                    // status bar/cutout, bottom navbar nel padding
+                    // esterno + fine scroll 112dp delle sezioni
+                    // (ultimo elemento sopra navbar e ingranaggio).
                     Column(Modifier.fillMaxWidth().padding(
-                        start = 16.dp, end = 16.dp, top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column {
-                            // Testo con bordo opposto: leggibile su
-                            // tutti gli sfondi animati, chiaro/scuro.
-                            HaloText("VideoLibera",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1, softWrap = false)
-                            HaloText("Converti, monta, karaoke e scarica",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, softWrap = false)
+                        start = 12.dp, end = 12.dp, top = 6.dp,
+                        bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme
+                                        .primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Movie,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme
+                                        .onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                HaloText("VideoLibera",
+                                    style = MaterialTheme.typography
+                                        .titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1, softWrap = false)
+                                HaloText(
+                                    "Converti, monta, karaoke e scarica",
+                                    style = MaterialTheme.typography
+                                        .bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                    maxLines = 1, softWrap = false,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .horizontalScroll(
+                                            rememberScrollState()))
+                            }
                         }
-                        // Stato in testa, qualunque sezione sia aperta:
-                        // coda Converti, Editor, Karaoke, Scarica,
-                        // Storie e Server casa. Legge lo stato di
-                        // processo (UiSession/EditorSession), quindi
-                        // resta vero anche cambiando sezione.
+                        // Stato in una sola riga scorribile (Schema A),
+                        // qualunque sezione sia aperta: coda Converti,
+                        // Editor, Karaoke, Scarica, Storie e Server
+                        // casa. Legge lo stato di processo
+                        // (UiSession/EditorSession), resta vero anche
+                        // cambiando sezione; testo intero, mai
+                        // troncato: la riga scorre.
                         val serverConfigured = remember(showAppearance) {
                             ServerPrefs.configured(ctx)
                         }
-                        MainSuiteCard {
-                            Text(
-                                buildString {
-                                    append(
-                                        when {
-                                            UiSession.convertRunning ->
-                                                "Converti: conversione in corso"
-                                            jobs.isEmpty() ->
-                                                "Converti: nessun file in coda"
-                                            else -> "Converti: ${jobs.size} " +
-                                                "file in coda"
-                                        })
-                                    append(" · " + editorHeaderStatus())
-                                    append("\nKaraoke: " + when {
-                                        karaoke.aiRunning ->
-                                            "creazione IA in corso" +
-                                                (karaoke.aiPhase?.let {
-                                                    " · $it" } ?: "")
-                                        karaoke.exporting ->
-                                            "export video in corso"
-                                        karaoke.baseInfo != null ->
-                                            "base pronta" +
-                                                if (karaoke.lines.isNotEmpty())
-                                                    " · ${karaoke.lines.size} frasi"
-                                                else " · testo da scegliere"
-                                        else -> "nessuna base scelta"
-                                    })
-                                    append(" · Scarica: " + when {
-                                        download.downloading ->
-                                            "download in corso" +
-                                                if (download.progress > 0f)
-                                                    " · ${(download.progress * 100).roundToInt()}%"
-                                                else ""
-                                        download.analyzing ->
-                                            "analisi del link in corso"
-                                        download.video != null ->
-                                            "video analizzato, formati pronti"
-                                        download.resultFile != null ->
-                                            "ultimo download pronto"
-                                        else -> "nessun link analizzato"
-                                    })
-                                    append("\nStorie: " + when {
-                                        UiSession.stories.running ->
-                                            "divisione in corso"
-                                        UiSession.stories.results.isNotEmpty() ->
-                                            "${UiSession.stories.results.size} parti pronte"
-                                        UiSession.stories.info != null ->
-                                            "video pronto da dividere"
-                                        else -> "nessun video scelto"
-                                    })
-                                    append(" · Server casa: " +
-                                        if (serverConfigured)
-                                            "configurato, consenso a ogni invio"
-                                        else "non configurato (ingranaggio)")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold)
-                        }
-                        // "Cosa vuoi fare?": chip interi in FlowRow,
-                        // una sezione alla volta sotto; a carattere
-                        // grande i chip vanno a capo interi, mai
-                        // etichette spezzate a metà parola.
-                        MainSuiteCard {
-                            Text("Cosa vuoi fare?",
-                                style = MaterialTheme.typography.titleMedium)
-                            FlowRow(
-                                horizontalArrangement =
-                                    Arrangement.spacedBy(8.dp),
-                                verticalArrangement =
-                                    Arrangement.spacedBy(8.dp)) {
-                                Tab.entries.forEach { t ->
-                                    FilterChip(
-                                        selected = tab == t,
-                                        onClick = {
-                                            if (tab != t) {
-                                                tab = t
-                                                AppState.addLog(
-                                                    "Sezione: ${t.label}")
-                                            }
-                                        },
-                                        colors = contrastChipColors(),
-                                        border = contrastChipBorder(tab == t),
-                                        leadingIcon = {
-                                            Icon(
-                                                when (t) {
-                                                    Tab.CONVERTI ->
-                                                        Icons.Filled.Movie
-                                                    Tab.EDITOR ->
-                                                        Icons.Filled.ContentCut
-                                                    Tab.KARAOKE ->
-                                                        Icons.Filled.LibraryMusic
-                                                    Tab.SCARICA ->
-                                                        Icons.Filled.Download
-                                                    Tab.STORIE ->
-                                                        Icons.Filled.Smartphone
-                                                },
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp))
-                                        },
-                                        label = {
-                                            Text(t.label, maxLines = 1,
-                                                softWrap = false)
-                                        })
-                                }
+                        Text(
+                            buildString {
+                                append(when {
+                                    UiSession.convertRunning ->
+                                        "Converti: conversione in corso"
+                                    jobs.isEmpty() ->
+                                        "Converti: nessun file in coda"
+                                    else -> "Converti: ${jobs.size} " +
+                                        "file in coda"
+                                })
+                                append(" · " + editorHeaderStatus())
+                                append(" · Karaoke: " + when {
+                                    karaoke.aiRunning ->
+                                        "creazione IA in corso" +
+                                            (karaoke.aiPhase?.let {
+                                                " · $it" } ?: "")
+                                    karaoke.exporting ->
+                                        "export video in corso"
+                                    karaoke.baseInfo != null ->
+                                        "base pronta" +
+                                            if (karaoke.lines.isNotEmpty())
+                                                " · ${karaoke.lines.size} frasi"
+                                            else " · testo da scegliere"
+                                    else -> "nessuna base scelta"
+                                })
+                                append(" · Scarica: " + when {
+                                    download.downloading ->
+                                        "download in corso" +
+                                            if (download.progress > 0f)
+                                                " · ${(download.progress * 100).roundToInt()}%"
+                                            else ""
+                                    download.analyzing ->
+                                        "analisi del link in corso"
+                                    download.video != null ->
+                                        "video analizzato, formati pronti"
+                                    download.resultFile != null ->
+                                        "ultimo download pronto"
+                                    else -> "nessun link analizzato"
+                                })
+                                append(" · Storie: " + when {
+                                    UiSession.stories.running ->
+                                        "divisione in corso"
+                                    UiSession.stories.results.isNotEmpty() ->
+                                        "${UiSession.stories.results.size} parti pronte"
+                                    UiSession.stories.info != null ->
+                                        "video pronto da dividere"
+                                    else -> "nessun video scelto"
+                                })
+                                append(" · Server casa: " +
+                                    if (serverConfigured)
+                                        "configurato, consenso a ogni invio"
+                                    else "non configurato (ingranaggio)")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1, softWrap = false,
+                            modifier = Modifier.fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()))
+                        // Chip di sezione piccoli, una riga scorribile
+                        // (Schema A): niente card "Cosa vuoi fare?" a
+                        // tutta altezza, etichette intere.
+                        ChipScrollRow {
+                            Tab.entries.forEach { t ->
+                                FilterChip(
+                                    selected = tab == t,
+                                    onClick = {
+                                        if (tab != t) {
+                                            tab = t
+                                            AppState.addLog(
+                                                "Sezione: ${t.label}")
+                                        }
+                                    },
+                                    colors = contrastChipColors(),
+                                    border = contrastChipBorder(tab == t),
+                                    leadingIcon = {
+                                        Icon(
+                                            when (t) {
+                                                Tab.CONVERTI ->
+                                                    Icons.Filled.Movie
+                                                Tab.EDITOR ->
+                                                    Icons.Filled.ContentCut
+                                                Tab.KARAOKE ->
+                                                    Icons.Filled.LibraryMusic
+                                                Tab.SCARICA ->
+                                                    Icons.Filled.Download
+                                                Tab.STORIE ->
+                                                    Icons.Filled.Smartphone
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp))
+                                    },
+                                    label = { CompactChipLabel(t.label) })
                             }
-                            Text(videoSectionHint(tab),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme
-                                    .onSurfaceVariant)
                         }
+                        Text(videoSectionHint(tab),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                            maxLines = 1, softWrap = false,
+                            modifier = Modifier.fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()))
                     }
                     CrashBanner(onMessage = ::message)
                     // Lavori background in corso: visibili da ogni
@@ -1071,7 +1150,7 @@ private fun ConvertScreen(jobs: MutableList<ConvertJob>,
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(androidx.compose.foundation.layout.PaddingValues(
-            start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp)),
+            start = 12.dp, end = 12.dp, top = 4.dp, bottom = 112.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MainSuiteCard {
             Text("Convertitore audio/video",
@@ -2129,7 +2208,7 @@ private fun KaraokeScreen(state: KaraokeState,
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(androidx.compose.foundation.layout.PaddingValues(
-            start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp)),
+            start = 12.dp, end = 12.dp, top = 4.dp, bottom = 112.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         KaraokeAiCard(state, onMessage, onPlayFrom = { ms ->
             if (state.baseInfo == null) {

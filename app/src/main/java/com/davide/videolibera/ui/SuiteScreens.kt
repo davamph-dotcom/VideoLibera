@@ -361,15 +361,17 @@ private fun InfoCard() {
     SuiteCard {
         Text("Info, limiti e licenze", style = MaterialTheme.typography.titleLarge)
         Text(
-            "• VideoLibera v2.6.0: convertitore audio/video, divisione per " +
+            "• VideoLibera v2.7.0: convertitore audio/video, divisione per " +
                 "Storie/Stato, editor e creatore di video " +
                 "karaoke, sul telefono o sul Server casa (notebook), " +
                 "senza account né pubblicità. " +
                 "Codice originale, nessun codice di CapCut/Concat/OpenCut.\n" +
-                "• Interfaccia: prima schermata Converti, stato sempre " +
-                "visibile in testa e menu \"Cosa vuoi fare?\" con una " +
+                "• Interfaccia ibrida: header compatto, stato in una " +
+                "riga scorribile e chip di sezione piccoli; una " +
                 "sezione alla volta (Converti, Editor, Karaoke, " +
-                "Scarica, Storie). Campi e lavori restano in memoria " +
+                "Scarica, Storie). Nell'Editor anteprima e timeline " +
+                "sempre visibili, controlli/montaggio/export " +
+                "collassabili sotto. Campi e lavori restano in memoria " +
                 "cambiando sezione; ingranaggio Aspetto in basso a " +
                 "destra sopra la barra di sistema, pressione lunga = " +
                 "pannello rapido.\n" +

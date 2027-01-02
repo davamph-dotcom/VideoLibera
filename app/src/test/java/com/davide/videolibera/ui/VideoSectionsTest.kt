@@ -23,6 +23,18 @@ class VideoSectionsTest {
         assertEquals(Tab.CONVERTI, videoPrimaryTab())
     }
 
+    @Test fun hybridCollapsibleOnlySecondaryEditorBlocks() {
+        // Schema B v2.7.0: collassabili solo i blocchi secondari
+        // sotto anteprima/timeline (sempre visibili, contenuto
+        // dominante); mai anteprima o timeline.
+        assertEquals(
+            listOf("Controlli clip", "Montaggio automatico", "Export"),
+            videoEditorCollapsibleTitles(),
+        )
+        assertTrue(videoEditorCollapsibleTitles().none {
+            it.contains("Anteprima") || it.contains("Timeline") })
+    }
+
     @Test fun hintsPresentForEverySection() {
         Tab.entries.forEach { tab ->
             assertTrue(videoSectionHint(tab).isNotBlank())

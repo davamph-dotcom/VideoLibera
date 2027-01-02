@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.7.0] - 2027-01-02
+
+- **UI ibrida approvata (quarta app dopo CasaLibera 2.1.5,
+  SuiteLibera 1.0.7 e VoceLibera 2.8.0)**. Schema A compatto:
+  header ridotto con icona, stato (Converti, Editor, Karaoke,
+  Scarica, Storie, Server casa) in una sola riga scorribile,
+  chip di sezione piccoli in una riga orizzontale scorribile con
+  etichette sempre intere (mai spezzate o troncate: a carattere
+  grande la riga scorre), descrizione sezione in una riga
+  scorribile e contenuto video/editor subito sotto a piena
+  altezza, con margini ridotti.
+- Schema B collassabile dichiarato solo dove il contenuto domina:
+  nell'Editor anteprima e timeline restano sempre visibili in
+  testa; controlli clip, montaggio automatico ed export stanno
+  sotto, collassabili chiusi di default con titolo visibile e
+  pulsante Mostra/Nascondi (anche in layout largo, colonna
+  secondaria). Collassare non ferma lavori né perde il progetto:
+  stato in EditorSession, avanzamento analisi/export sempre nella
+  riga di stato in testa.
+- Nessuna funzione rimossa: convertitore con preset e
+  Fluidifica, editor con analisi locale, karaoke classico e IA,
+  download YouTube con HDR dichiarato, divisione Storie/Stato,
+  Server casa con consenso a ogni invio, Aspetto, Le tue app,
+  Info/limiti e log copiabile invariati. Insets navbar/status
+  bar e fine scroll sopra l'ingranaggio Aspetto invariati;
+  stessa firma, aggiornamento diretto con dati preservati.
+
 ## [2.6.0] - 2027-01-01
 
 - **Riorganizzazione UI (piano suite, una app alla volta)**:
